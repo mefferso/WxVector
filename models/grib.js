@@ -52,7 +52,7 @@ export function fieldPlan(index, productKey, init, hour) {
   return result;
 }
 
-const windCode = { UGRD: [2, 2], VGRD: [2, 3], VUCSH: [2, 15], VVCSH: [2, 16] };
+const windCode = { UGRD: [2, 2], VGRD: [2, 3], VUCSH: [2, 15,192], VVCSH: [2, 16,193] };
 
 function unpack(buffer, record, init) {
   const messages = splitMessages(new Uint8Array(buffer));
@@ -63,7 +63,7 @@ function unpack(buffer, record, init) {
     const wanted = windCode[record.variable];
     field = wanted && fields.find(item => {
       const { parameterCategory, parameterNumber } = parseProduct(item.section4);
-      return parameterCategory === wanted[0] && parameterNumber === wanted[1];
+      return parameterCategory === wanted[0] && wanted.slice(1).includes(parameterNumber);
     });
     if (!field) throw new Error('Unable to identify the requested GRIB submessage');
   }

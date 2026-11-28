@@ -104,6 +104,9 @@ export function createModelViewer(hooks) {
     select.disabled = !state.runs.length;
   }
 
+  const sourceIdentity=state=>state.model+'|'+(MODEL_PRODUCTS[state.product].iem||feedType(state.model,state.product));
+  const sourceReady=state=>state.sourceKey===sourceIdentity(state);
+
   function applyProductFrames(state, valid) {
     const product = MODEL_PRODUCTS[state.product];
     state.frames = product.accumulation || product.interval ? state.rawFrames.filter(frame => frame.hour > 0) : state.rawFrames;
@@ -126,7 +129,7 @@ export function createModelViewer(hooks) {
   }
   function controls() {
     const frames = timeline();
-    const loading = loop?.phase === 'loading';
+    const loading = loop?.phase === 'loading' || !sourceReady(panes.a);
     const slider = $('model-frame');
     slider.value = sliderIndex;
     slider.max = Math.max(0, frames.length - 1);
@@ -215,7 +218,7 @@ export function createModelViewer(hooks) {
   }
 
   async function show(state, frame) {
-    if (!frame) return;
+    if (!frame || !sourceReady(state)) return;
     const revision = ++state.render;
     const productKey = state.product;
     const product = MODEL_PRODUCTS[productKey];
@@ -293,13 +296,13 @@ export function createModelViewer(hooks) {
   async function selectFrame(index) {
     const serial = ++selectionSerial;
     const frames = timeline();
-    if (loop?.phase==='loading') return;
+    if (loop?.phase==='loading' || !sourceReady(panes.a)) return;
     if (!frames.length) {
       controls();
       hooks.paint('a', null, null);
       panes.a.displayed = false;
       panes.a.current = null;
-      label('a', `${panes.a.model} · No published forecast hours for this selection`);
+      label('a', `${modelLabel(panes.a.model)} · No published forecast hours for this selection`);
       return;
     }
     sliderIndex = Math.max(0, Math.min(frames.length - 1, index));
@@ -307,7 +310,7 @@ export function createModelViewer(hooks) {
     if(priorSelection?.run===panes.a.run&&priorSelection?.model===panes.a.model&&chosen.valid!==priorSelection.valid)direction=Math.sign(chosen.valid-priorSelection.valid);
     else if(priorSelection?.run!==panes.a.run||priorSelection?.model!==panes.a.model)direction=0;
     priorSelection={run:panes.a.run,model:panes.a.model,valid:chosen.valid};
-    const comparison = compare === 'model' ? panes.b.frames.find(frame => frame.valid === chosen.valid) : null;
+    const comparison = compare === 'model' && sourceReady(panes.b) ? panes.b.frames.find(frame => frame.valid === chosen.valid) : null;
     const keep = [forecastKey(chosen, panes.a.product)];
     for (const nearby of [sliderIndex - 2, sliderIndex - 1, sliderIndex + 1, sliderIndex + 2, sliderIndex + 3]) {
       if (frames[nearby]) keep.push(forecastKey(frames[nearby], panes.a.product));
@@ -322,7 +325,7 @@ export function createModelViewer(hooks) {
       panes.b.current = null;
       hooks.paint('b', null, null);
       panes.b.displayed = false;
-      label('b', `${panes.b.model} · no forecast at ${utc(chosen.valid)} in this run`);
+      label('b', `${modelLabel(panes.b.model)} · no forecast at ${utc(chosen.valid)} in this run`);
     }
     await Promise.all(actions);
     if (!loop && serial === selectionSerial && panes.a.frames[sliderIndex] === chosen) void prefetch(sliderIndex, serial);
@@ -353,7 +356,7 @@ export function createModelViewer(hooks) {
       if (!enabled || serial !== state.serial) return;
       const unchanged = silent && state.run === selected && state.rawFrames.length === frames.length &&
         state.rawFrames.every((frame, i) => frame.url === frames[i].url);
-      Object.assign(state, { run: selected, runs, rawFrames: frames });
+      Object.assign(state, { run: selected, runs, rawFrames: frames, sourceKey:sourceIdentity(state) });
       applyProductFrames(state);
       if (unchanged) {
         refreshRunOptions(state);
@@ -402,7 +405,7 @@ export function createModelViewer(hooks) {
 
   function canLoop(){
     const state=panes.a, current=state.current;
-    return enabled && compare!=='model' && !MODEL_PRODUCTS[state.product].iem &&
+    return enabled && sourceReady(state) && compare!=='model' && !MODEL_PRODUCTS[state.product].iem &&
       current?.result && current.productKey===state.product && current.model===state.model &&
       current.init===state.run && state.frames.length>=2;
   }
@@ -536,6 +539,7 @@ export function createModelViewer(hooks) {
       // Preserve the user's automatic/latest selection across models.
       if (!FIELDS[state.model].includes(state.product)) state.product = FIELDS[state.model][0];
       refreshFieldOptions(state);
+      if(state.slot==='a')controls();
       legend();
       void configure(state);
     };
@@ -549,7 +553,10 @@ export function createModelViewer(hooks) {
       if (state.slot === 'a') quickFields();
       preference(state);
       legend();
-      if (previous.iem || MODEL_PRODUCTS[state.product].iem || feedType(state.model,previousKey)!==feedType(state.model,state.product)) void configure(state);
+      if (previous.iem || MODEL_PRODUCTS[state.product].iem || !sourceReady(state) || feedType(state.model,previousKey)!==feedType(state.model,state.product)) {
+        if(state.slot==='a')controls();
+        void configure(state);
+      }
       else {
         applyProductFrames(state, panes.a.frames[sliderIndex]?.valid);
         void selectFrame(sliderIndex);

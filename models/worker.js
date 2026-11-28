@@ -51,7 +51,8 @@ self.onmessage = async ({ data }) => {
   const start = performance.now();
   const counters={diskHits:0};
   // Bump this schema on changes to palettes, projection, conversion or grid geometry.
-  const decodedKey='decoded:v1|'+[url,product,init,hour,region].join('|');
+  const version=['pQpf','uh','shear'].includes(product)?2:1;
+  const decodedKey='decoded:v'+version+'|'+[url,product,init,hour,region].join('|');
   try {
     const saved=diskEnabled?await readDecoded(decodedKey):null;
     if(controller.signal.aborted)return;
