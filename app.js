@@ -5,7 +5,7 @@ import { RadarWorker } from './radar/worker-client.js';
 import { PRODUCTS, decodeGate, stormRelative } from './radar/products.js';
 import { destination, findGate, inverse } from './radar/geometry.js';
 import { loopFrames, chooseCut } from './radar/timeline.js';
-import { makePane, displayPane, setStations, setMeasurement, setTheme, readView, syncMaps, refreshMosaic, displayModel } from './radar/maps.js';
+import { makePane, displayPane, setStations, setMeasurement, setLocation, setTheme, readView, syncMaps, refreshMosaic, displayModel } from './radar/maps.js';
 
 import { createModelViewer } from './models/viewer.js';
 
@@ -78,6 +78,7 @@ const handlers = {
 const a = makePane('map', theme, { center: read('center', [-90.1, 30.3]), zoom: read('zoom', 7) }, handlers);
 a.slot = 'a';
 let b;
+let gpsWatch = null, gpsGeneration = 0, gpsPosition = null;
 displayPane(a, { sweep: null, opacity, mosaic: true });
 a.map.on('moveend', () => {
   const { center, zoom } = readView(a.map);
@@ -359,6 +360,7 @@ function updateSplit(enabled) {
   if (enabled) {
     b = makePane('map-b', theme, readView(a.map), handlers);
     b.slot = 'b';
+    setLocation(b, gpsPosition);
     displayPane(b, { sweep: null, opacity, mosaic: false });
     unbindMaps = syncMaps(a.map, b.map);
   } else {
@@ -498,19 +500,35 @@ el('theme').onclick = () => {
   save('theme', theme);
   [a, b].filter(Boolean).forEach(pane => setTheme(pane, theme));
 };
-el('gps').onclick = () => {
-  const report = message => {
-    if (!modelMode) status(message, 'error');
-    else {
-      el('forecast-status').dataset.state = 'error';
-      el('forecast-status').textContent = message;
-    }
-  };
-  if (!navigator.geolocation) return report('GPS unavailable');
-  navigator.geolocation.getCurrentPosition(pos => a.map.flyTo({
-    center: [pos.coords.longitude, pos.coords.latitude], zoom: Math.max(a.map.getZoom(), 8),
-  }), error => report(`GPS · ${error.message}`), { enableHighAccuracy: true, timeout: 15_000 });
-};
+function gpsMessage(message) {
+  if (!modelMode) status(message, 'error');
+  else {
+    el('forecast-status').dataset.state = 'error';
+    el('forecast-status').textContent = message;
+  }
+}
+function toggleGPS(enabled) {
+  const generation = ++gpsGeneration;
+  if (gpsWatch !== null) navigator.geolocation?.clearWatch(gpsWatch);
+  gpsWatch = null;
+  gpsPosition = null;
+  for (const pane of [a,b].filter(Boolean)) setLocation(pane, null);
+  el('gps').setAttribute('aria-pressed', String(enabled));
+  el('gps').title = enabled ? 'Hide my location' : 'Show my location';
+  save('gps-enabled', enabled);
+  if (!enabled) return;
+  if (!navigator.geolocation) { toggleGPS(false); gpsMessage('GPS unavailable'); return; }
+  gpsWatch = navigator.geolocation.watchPosition(pos => {
+    if (generation !== gpsGeneration) return;
+    gpsPosition = [pos.coords.longitude, pos.coords.latitude];
+    for (const pane of [a,b].filter(Boolean)) setLocation(pane, gpsPosition);
+  }, error => {
+    if (generation !== gpsGeneration) return;
+    if (error.code === 1) toggleGPS(false);
+    gpsMessage('GPS · ' + error.message);
+  }, {enableHighAccuracy:false, maximumAge:10000, timeout:15000});
+}
+el('gps').onclick = () => toggleGPS(el('gps').getAttribute('aria-pressed') !== 'true');
 el('opacity').oninput = event => {
   opacity = Number(event.target.value) / 100;
   save('opacity', opacity * 100);
@@ -627,6 +645,7 @@ for (const id of ['model-settings','display-tools']) el(id).addEventListener('to
 });
 if (read('mode', 'models') === 'models') switchMode(true);
 else el('nav-radar').setAttribute('aria-current','page');
+if (read('gps-enabled', false)) toggleGPS(true);
 
 const catalog = fetchStations().then(items => {
   stations = items;

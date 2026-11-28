@@ -1,7 +1,7 @@
 import { decodeFieldValues, parseFields, parseGrid, parseProduct, splitMessages } from '@azohra/meteo.grib';
 import { decodeJ2k } from '@azohra/meteo.j2k';
 import { MODEL_PRODUCTS, colorTable } from './products.js';
-import { gridMesh, storageIndex } from './grid.js';
+import { gridMesh, gridWindow, storageIndex } from './grid.js';
 
 const match = (pattern, value) => typeof pattern === 'string' ? pattern === value : pattern.test(value);
 const capBytes = 20 * 1024 * 1024;
@@ -74,7 +74,7 @@ function unpack(buffer, record, init) {
   return { grid, values };
 }
 
-export function decodeModel(productKey, init, records, buffers) {
+export function decodeModel(productKey, init, records, buffers, region = 'full') {
   const start = performance.now();
   const fields = records.map((record, i) => unpack(buffers[i], record, init));
   const grid = fields[0].grid;
@@ -82,12 +82,14 @@ export function decodeModel(productKey, init, records, buffers) {
   const product = MODEL_PRODUCTS[productKey];
   const { table, lo, hi } = colorTable(product);
   const convert = product.convert || (value => value);
-  const values = new Float32Array(grid.numberOfDataPoints);
-  const pixels = new Uint8Array(grid.numberOfDataPoints);
-  for (let j = 0; j < grid.nj; j++) {
-    for (let i = 0; i < grid.ni; i++) {
-      const src = storageIndex(grid, i, j);
-      const dst = j * grid.ni + i;
+  const window = gridWindow(grid, region);
+  const {i0,j0,width,height} = window;
+  const values = new Float32Array(width*height);
+  const pixels = new Uint8Array(width*height);
+  for (let j = 0; j < height; j++) {
+    for (let i = 0; i < width; i++) {
+      const src = storageIndex(grid, i+i0, j+j0);
+      const dst = j*width+i;
       const first = fields[0].values[src];
       const value = convert(fields.length === 2 ? Math.hypot(first, fields[1].values[src]) : first);
       values[dst] = value;
@@ -96,13 +98,14 @@ export function decodeModel(productKey, init, records, buffers) {
       }
     }
   }
-  let mesh = meshCache.get(grid.gridKey);
+  const renderGridKey = [grid.gridKey,i0,j0,width,height].join('|');
+  let mesh = meshCache.get(renderGridKey);
   if (!mesh) {
-    mesh = gridMesh(grid);
-    meshCache.set(grid.gridKey, mesh);
+    mesh = gridMesh(grid,window);
+    meshCache.set(renderGridKey, mesh);
     if (meshCache.size > 3) meshCache.delete(meshCache.keys().next().value);
   }
-  return { ...mesh, vertices: mesh.vertices.slice(), values, pixels, table, grid, width: grid.ni, height: grid.nj,
+  return { ...mesh, vertices: mesh.vertices.slice(), values, pixels, table, grid, window, renderGridKey, width, height,
     interval: product.accumulation || product.interval ? records[0].time : '', decodeMs: performance.now() - start };
 }
 

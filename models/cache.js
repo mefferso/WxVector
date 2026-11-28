@@ -1,7 +1,8 @@
 export const forecastKey = (frame, product) => `${frame.url}:${frame.hour}:${product}`;
 
 export class ForecastCache {
-  constructor() {
+  constructor(region = 'se') {
+    this.region = region;
     this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
     this.entries = new Map();
     this.pending = new Map();
@@ -45,8 +46,16 @@ export class ForecastCache {
     let reject;
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
     this.pending.set(key, { id, key, promise, resolve, reject });
-    this.worker.postMessage({ id, url: frame.url, product, init, hour: frame.hour });
+    this.worker.postMessage({ id, url: frame.url, product, init, hour: frame.hour, region: this.region });
     return promise;
+  }
+
+  setRegion(region) {
+    if (this.region === region) return;
+    this.cancelExcept();
+    this.entries.clear();
+    this.bytes = 0;
+    this.region = region;
   }
 
   cancelExcept(keys = []) {

@@ -60,20 +60,45 @@ export function storageIndex(grid, i, j) {
   return j * grid.ni + column;
 }
 
-export function gridMesh(grid) {
+// Retain original grid metadata and crop in native i/j coordinates.
+export const SOUTHEAST_BOUNDS = [-105, 23, -72, 40];
+export function gridWindow(grid, region = 'full') {
+  const full = {i0:0,j0:0,width:grid.ni,height:grid.nj};
+  if (region !== 'se') return full;
+  const [west,south,east,north] = SOUTHEAST_BOUNDS;
   const geometry = gridGeometry(grid);
-  const origin = geometry.coordinate((grid.ni - 1) / 2, (grid.nj - 1) / 2);
+  const points = [];
+  // Sample the perimeter, not only corners: Lambert parallels curve in grid space.
+  for(let k=0;k<=64;k++) {
+    const t=k/64, lon=west+(east-west)*t, lat=south+(north-south)*t;
+    points.push(geometry.fractional(lon,south),geometry.fractional(lon,north),
+      geometry.fractional(west,lat),geometry.fractional(east,lat));
+  }
+  const is=points.map(p=>p[0]), js=points.map(p=>p[1]);
+  if (![...is,...js].every(Number.isFinite)) return full;
+  // Avoid a discontinuous native-column window if a global grid crosses its seam.
+  if (geometry.global && Math.max(...is)-Math.min(...is)>grid.ni/2) return full;
+  const i0=Math.max(0,Math.floor(Math.min(...is))-2), j0=Math.max(0,Math.floor(Math.min(...js))-2);
+  const i1=Math.min(grid.ni-1,Math.ceil(Math.max(...is))+2), j1=Math.min(grid.nj-1,Math.ceil(Math.max(...js))+2);
+  if(i1<i0 || j1<j0) return full;
+  return {i0,j0,width:i1-i0+1,height:j1-j0+1};
+}
+
+export function gridMesh(grid, window = gridWindow(grid)) {
+  const geometry = gridGeometry(grid);
+  const {i0,j0,width,height} = window;
+  const origin = geometry.coordinate(i0+(width-1)/2, j0+(height-1)/2);
   const [originX, originY] = mercator(origin);
   const increment = grid.kind === 'lambert' ? 16 : 8;
   const shape = [];
   const vertex = (i, j) => {
-    const [x, y] = mercator(geometry.coordinate(i - 0.5, j - 0.5));
+    const [x, y] = mercator(geometry.coordinate(i0 + i - 0.5, j0 + j - 0.5));
     return [x - originX, y - originY, i, j];
   };
-  for (let j = 0; j < grid.nj; j += increment) {
-    const south = Math.min(j + increment, grid.nj);
-    for (let i = 0; i < grid.ni; i += increment) {
-      const east = Math.min(i + increment, grid.ni);
+  for (let j = 0; j < height; j += increment) {
+    const south = Math.min(j + increment, height);
+    for (let i = 0; i < width; i += increment) {
+      const east = Math.min(i + increment, width);
       const a = vertex(i, j);
       const b = vertex(east, j);
       const c = vertex(i, south);
@@ -81,7 +106,7 @@ export function gridMesh(grid) {
       shape.push(...a, ...b, ...c, ...b, ...d, ...c);
     }
   }
-  return { origin, global: geometry.global, vertices: new Float32Array(shape) };
+  return { origin, global: geometry.global && width === grid.ni, vertices: new Float32Array(shape) };
 }
 
 export function sampleGrid(frame, [lon, lat]) {
@@ -90,5 +115,7 @@ export function sampleGrid(frame, [lon, lat]) {
   const { ni, nj } = frame.grid;
   if (j < 0 || j >= nj || !geometry.global && (i < 0 || i >= ni)) return null;
   const column = (i + ni) % ni;
-  return { value: frame.values[j * ni + column], coords: geometry.coordinate(column, j) };
+  const {i0,j0,width,height} = frame.window || gridWindow(grid);
+  if(column<i0 || column>=i0+width || j<j0 || j>=j0+height) return null;
+  return { value: frame.values[(j-j0)*width+column-i0], coords: geometry.coordinate(column,j) };
 }

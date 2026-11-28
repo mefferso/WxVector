@@ -176,3 +176,10 @@ body.model-mode #display-tools:not([open]) { display: none; }
   .forecast-heading > div:first-child, .forecast-heading > div:nth-child(2) { font-size: 13px; }
   .forecast-heading > div:nth-child(3) { font-size: 18px; }
 }
+
+/* Keep map and timeline geometry fixed when forecast messages change. */
+#forecast-status { position:absolute; top:8px; left:8px; max-width:calc(100% - 66px); z-index:2; background:#101923e8; border-radius:5px; padding:4px 7px; font-size:11px; line-height:1.2; pointer-events:none; }
+#forecast-status:empty, body:not(.model-mode) #forecast-status { display:none; }
+#gps[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); background:#20374a; }
+.forecast-heading { max-width:none; }
+.forecast-heading > div:nth-child(3) { font-size:clamp(18px, 4.9vw, 27px); }

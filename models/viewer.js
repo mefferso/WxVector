@@ -13,6 +13,7 @@ const nearest = (items, time, getter = value => value) => items.reduce((best, it
 
 export function createModelViewer(hooks) {
   let cache;
+  let region = hooks.read('model-region','se') === 'full' ? 'full' : 'se';
   let enabled = false;
   let compare = hooks.read('model-compare', '');
   if (!['model', 'radar'].includes(compare)) compare = '';
@@ -153,7 +154,7 @@ export function createModelViewer(hooks) {
 
   function showLoading(state, frame) {
     if (!state.displayed) label(state.slot, `${state.model} – ${MODEL_PRODUCTS[state.product].label}\nLoading ${lead(frame.hour)}…`);
-    if (state.slot === 'a') summary(`Loading ${lead(frame.hour)} · valid ${utc(frame.valid)}…`);
+    if (state.slot === 'a' && $('forecast-status').dataset.state === 'error') summary('');
   }
 
   async function show(state, frame) {
@@ -246,7 +247,7 @@ export function createModelViewer(hooks) {
     const product = MODEL_PRODUCTS[state.product];
     if (!silent) {
       if (!state.displayed) label(state.slot, `${state.model} · Checking published runs…`);
-      if (state.slot === 'a') summary('Checking published model runs…');
+      if (state.slot === 'a' && $('forecast-status').dataset.state === 'error') summary('');
     }
     try {
       const service = product.iem ? await iemRun(product.iem, controller.signal) : null;
@@ -367,6 +368,15 @@ export function createModelViewer(hooks) {
     }
   }
 
+  $('model-region').value = region;
+  $('model-region').onchange = e => {
+    pause();
+    region = e.target.value === 'full' ? 'full' : 'se';
+    hooks.save('model-region', region);
+    ++selectionSerial; ++panes.a.render; ++panes.b.render;
+    cache?.setRegion(region);
+    if (enabled) void selectFrame(sliderIndex);
+  };
   $('model-speed').value = hooks.read('model-speed', '420');
   $('model-speed').onchange = e => hooks.save('model-speed', e.target.value);
   $('compare').onchange = event => { pause(); void setCompare(event.target.value); };
@@ -400,7 +410,7 @@ export function createModelViewer(hooks) {
   return {
     async open() {
       enabled = true;
-      cache ||= new ForecastCache();
+      cache ||= new ForecastCache(region);
       $('model-panel').hidden = false;
       controls();
       if (compare === 'model') {

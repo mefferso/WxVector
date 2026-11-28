@@ -30,7 +30,7 @@ async function indexFor(url, signal) {
 }
 
 self.onmessage = async ({ data }) => {
-  const { id, url, product, init, hour, cancel } = data;
+  const { id, url, product, init, hour, cancel, region } = data;
   if (cancel) {
     controllers.get(id)?.abort();
     return;
@@ -49,7 +49,7 @@ self.onmessage = async ({ data }) => {
     const bytes = (await Promise.all([...requests.values()])).reduce((sum, buffer) => sum + buffer.byteLength, 0);
     const networkMs = performance.now() - start;
     if (controller.signal.aborted) return;
-    const result = { ...decodeModel(product, init, plan, buffers), networkMs, bytes };
+    const result = { ...decodeModel(product, init, plan, buffers, region), networkMs, bytes };
     self.postMessage({ id, result }, [result.values.buffer, result.pixels.buffer, result.vertices.buffer, result.table.buffer]);
   } catch (error) {
     self.postMessage({ id, error: error.name === 'AbortError' ? 'Forecast request timed out or was canceled' : error.message });

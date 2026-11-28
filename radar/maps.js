@@ -42,6 +42,10 @@ export function makePane(id, theme, view, handlers) {
     map.addLayer({ id: 'measurement-points', type: 'circle', source: 'measurement',
       filter: ['==', '$type', 'Point'], paint: { 'circle-color': '#ffffff', 'circle-radius': 5,
         'circle-stroke-color': '#173844', 'circle-stroke-width': 1.5 } });
+    map.addSource('user-location', { type:'geojson', data:pane.location || empty });
+    map.addLayer({ id:'user-location-dot', source:'user-location', type:'circle', paint:{
+      'circle-radius':5, 'circle-color':'#64d9ff', 'circle-stroke-color':'#ffffff', 'circle-stroke-width':1.3
+    }});
     syncStyle(pane);
   });
 
@@ -83,6 +87,11 @@ export function setStations(pane, stations, selected) {
     properties: { id: station.id, selected: station.id === selected },
   })) };
   pane.map.getSource('stations')?.setData(pane.stations);
+}
+
+export function setLocation(pane, coordinates) {
+  pane.location = coordinates ? {type:'FeatureCollection',features:[{type:'Feature',geometry:{type:'Point',coordinates},properties:{}}]} : empty;
+  pane.map.getSource('user-location')?.setData(pane.location);
 }
 
 export function setMeasurement(pane, points, line = points) {

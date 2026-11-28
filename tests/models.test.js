@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fieldPlan, parseIndex, rangeHeader } from '../models/grib.js';
-import { gridGeometry, sampleGrid, storageIndex } from '../models/grid.js';
+import { gridGeometry, gridMesh, gridWindow, sampleGrid, storageIndex } from '../models/grid.js';
 import { frameKeys, iemTiles, runPrefix } from '../models/source.js';
 
 const init = Date.UTC(2026, 10, 28, 6);
@@ -61,4 +61,31 @@ test('global grid samples across the 360° seam and refuses an out of range lati
   assert.equal(sampleGrid(frame, [-1, 30]).value, 0);
   assert.equal(sampleGrid(frame, [0, 80]), null);
   assert.equal(storageIndex({ ...grid, alternativeRowScanning: true }, 0, 1), 7);
+});
+
+test('Southeast window preserves native HRRR coordinates and reduces retained points', () => {
+  const grid = { kind:'lambert',ni:1799,nj:1059,earthRadiusM:6371229,iScansNegatively:false,
+    jScansPositively:true,latitudeOfFirstGridPoint:21.138123,longitudeOfFirstGridPoint:237.280472,
+    laD:38.5,loV:262.5,dxM:3000,dyM:3000,latin1:38.5,latin2:38.5,projectionCentreFlag:0 };
+  const window=gridWindow(grid,'se');
+  assert.ok(window.width*window.height < grid.ni*grid.nj*0.6);
+  const index=(234-window.j0)*window.width+1138-window.i0;
+  const values=new Float32Array(window.width*window.height);
+  values[index]=56.36;
+  assert.ok(Math.abs(sampleGrid({grid,window,values},[-90.1,30.3]).value-56.36)<0.001);
+  assert.equal(sampleGrid({grid,window,values},[-120,40]),null);
+  const mesh=gridMesh(grid,window);
+  assert.ok(mesh.vertices.length<gridMesh(grid).vertices.length);
+});
+test('Southeast crop of global model retains native cell indexing', () => {
+  const grid={kind:'latlon',ni:1440,nj:721,longitudeOfFirstGridPoint:0,latitudeOfFirstGridPoint:90,
+    iDirectionIncrement:0.25,jDirectionIncrement:0.25,jScansPositively:false,iScansNegatively:false};
+  const window=gridWindow(grid,'se');
+  assert.ok(window.width*window.height<20000);
+  const [i,j]=gridGeometry(grid).fractional(-90,30).map(Math.round);
+  const values=new Float32Array(window.width*window.height);
+  values[(j-window.j0)*window.width+i-window.i0]=42;
+  assert.equal(sampleGrid({grid,window,values},[-90,30]).value,42);
+  assert.equal(sampleGrid({grid,window,values},[10,30]),null);
+  assert.equal(gridMesh(grid,window).global,false);
 });

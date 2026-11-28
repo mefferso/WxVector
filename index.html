@@ -17,7 +17,7 @@
     <button id="mode" type="button" hidden>Models</button>
     <button id="open-sites" type="button" aria-haspopup="dialog">U.S. mosaic</button>
     <button id="theme" type="button" title="Switch map theme" aria-label="Switch map theme"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
-    <button id="gps" type="button" title="Center on my location" aria-label="Center on my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg></button>
+    <button id="gps" type="button" title="Show my location" aria-label="Show my location" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg></button>
   </header>
   <div id="model-label-a" class="model-label forecast-heading" hidden></div>
   <main id="maps" aria-label="Weather maps">
@@ -28,6 +28,7 @@
         <label><span class="sr-only">Primary elevation sweep</span><select id="tilt-a"></select></label>
       </div>
       <div id="reading-a" class="reading" hidden></div>
+      <div id="forecast-status" role="status" aria-live="polite"></div>
     </section>
     <section class="map-pane" id="pane-b" hidden>
       <div id="map-b" class="map" aria-label="Secondary weather map"></div>
@@ -60,7 +61,6 @@
     <section id="model-panel" aria-label="Model forecast controls" hidden>
       <div id="model-legend"><div id="model-legend-body"></div></div>
       <div id="quick-fields" class="quick-fields" aria-label="Quick model products"></div>
-      <div id="forecast-status" role="status"></div>
       <div class="model-timeline-range"><span id="model-start">—</span><output id="model-lead">—</output><span id="model-end">—</span></div>
       <div class="playback model-playback">
         <label class="scrubber model-scrubber"><span class="sr-only">Forecast hour</span><input id="model-frame" type="range" min="0" max="0" value="0"></label>
@@ -83,6 +83,7 @@
         <label><span class="sr-only">Comparison forecast product</span><select id="field-b"></select></label>
         <label><span class="sr-only">Comparison model run</span><select id="run-b"></select></label>
       </div>
+      <div class="model-controls"><label>Model coverage <select id="model-region"><option value="se">Southeast (fast)</option><option value="full">Full domain</option></select></label></div>
       <div class="model-controls"><label class="model-speed">Playback speed <select id="model-speed"><option value="840">0.5×</option><option value="420">1×</option><option value="210">2×</option></select></label></div>
       </details>
     </section>

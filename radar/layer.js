@@ -111,7 +111,7 @@ export class RadarLayer {
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     if (this.uploaded !== sweep) {
-      const sameGrid = this.model && this.uploaded && sweep.grid?.gridKey != null && this.uploaded.grid?.gridKey === sweep.grid.gridKey;
+      const sameGrid = this.model && this.uploaded && sweep.renderGridKey != null && this.uploaded.renderGridKey === sweep.renderGridKey;
       if (!sameGrid) gl.bufferData(gl.ARRAY_BUFFER, sweep.vertices, gl.STATIC_DRAW);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
