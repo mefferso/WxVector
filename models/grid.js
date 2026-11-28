@@ -115,7 +115,7 @@ export function sampleGrid(frame, [lon, lat]) {
   const { ni, nj } = frame.grid;
   if (j < 0 || j >= nj || !geometry.global && (i < 0 || i >= ni)) return null;
   const column = (i + ni) % ni;
-  const {i0,j0,width,height} = frame.window || gridWindow(grid);
+  const {i0,j0,width,height} = frame.window || gridWindow(frame.grid);
   if(column<i0 || column>=i0+width || j<j0 || j>=j0+height) return null;
   return { value: frame.values[(j-j0)*width+column-i0], coords: geometry.coordinate(column,j) };
 }
