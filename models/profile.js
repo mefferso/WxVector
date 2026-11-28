@@ -1,6 +1,7 @@
 import {MODELS,runPrefix} from './source.js';
 import {gridGeometry,storageIndex} from './grid.js';
-import {rangeHeader,unpack} from './grib.js';
+import {rangeHeader,unpack,fieldPlan} from './grib.js';
+import {fixedFromFields} from '../soundings/severe.js';
 import {dewFromRH,dewFromMix} from '../soundings/physics.js';
 const K=273.15, MPS_TO_KT=1.943844492;
 export function profileURLs(model,init,hour){
@@ -70,19 +71,22 @@ function finish(row,p,coords){
  }else u=v=null;
  return {p,z:value('z'),t,td,u,v};
 }
-export async function extractProfile({model,init,hour,target,signal,indexFor,rangeFor,progress=()=>{},maxBytes=240*1024*1024}){
+export async function extractProfile({model,init,hour,target,signal,indexFor,rangeFor,progress=()=>{},planOnly=false,maxBytes=512*1024*1024}){
  const urls=profileURLs(model,init,hour);
  const [surface,pressure]=await Promise.all([indexFor(urls.surface,signal),indexFor(urls.pressure,signal)]);
  const plan=planProfile(surface,pressure,init,hour);
+ let fixedPlan=[];try{fixedPlan=fieldPlan(surface,'stpFixed',init,hour);}catch{}
+ const nativeFields=Object.fromEntries(fixedPlan.map((record,i)=>['stp'+i,{record,file:'surface'}]));
  let coords=null,bytes=0,planned=0,done=0,networkBytes=0;
  const unique=new Map();
- for(const entries of [plan.ground,...plan.pressureRows.map(r=>r.records)])for(const {record,file} of Object.values(entries)){
+ for(const entries of [plan.ground,nativeFields,...plan.pressureRows.map(r=>r.records)])for(const {record,file} of Object.values(entries)){
   if(record.end===undefined||record.end<record.offset)throw Error('Unbounded GRIB record in profile; refusing full-file download');
   const key=urls[file]+'|'+rangeHeader(record);
   if(!unique.has(key))unique.set(key,record.end-record.offset+1);
  }
  planned=[...unique.values()].reduce((a,b)=>a+b,0);
- if(planned>maxBytes)throw Error('Full profile requires '+Math.ceil(planned/1048576)+' MiB of GRIB ranges; above 240 MiB safety limit.');
+ if(planned>maxBytes)throw Error('Full profile requires '+Math.ceil(planned/1048576)+' MiB of GRIB ranges; above 512 MiB safety limit.');
+ if(planOnly)return {planned,total:unique.size};
  progress({done:0,total:unique.size,planned,networkBytes:0});
  const seen=new Set();
  async function getRow(entries){
@@ -104,11 +108,13 @@ export async function extractProfile({model,init,hour,target,signal,indexFor,ran
  const ground=finish(g,g.p.value/100,coords);
  // Lowest thermodynamic point is 2 m; 10 m winds act as the surface-wind proxy.
  const levels=[ground];
+ let nativeFixedSTP=null;
+ if(fixedPlan.length){try{const r=await getRow(nativeFields);const vals=fixedPlan.map((_,i)=>r['stp'+i]?.value);const val=fixedFromFields(...vals);nativeFixedSTP=Number.isFinite(val)?val:null;}catch(e){if(signal.aborted)throw e;}}
  for(const row of plan.pressureRows){
   if(row.p>=ground.p)continue;
   const data=await getRow(row.records),level=finish(data,row.p,coords);
   if(level.z!==null&&level.z>=ground.z&&level.t!==null)levels.push(level);
  }
  if(levels.length<4)throw Error('Insufficient above-ground model profile');
- return {levels,base:ground.z,coords,init,valid:init+hour*3600000,hour,model,bytes,networkBytes,planned,source:model==='HRRR'?'NOAA HRRR pressure levels':'NOAA RRFS Hourly pressure levels'};
+ return {levels,nativeFixedSTP,base:ground.z,coords,init,valid:init+hour*3600000,hour,model,bytes,networkBytes,planned,source:model==='HRRR'?'NOAA HRRR pressure levels':'NOAA RRFS Hourly pressure levels'};
 }

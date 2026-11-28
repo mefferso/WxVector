@@ -53,11 +53,12 @@ export function renderSounding(profile,host,table,{tab='skew',selected=new Set([
  const rows=[];
  const num=(v,d=0)=>Number.isFinite(v)?v.toFixed(d):'—';
  for(const key of ['SB','ML','MU']){
-  const p=result.parcels[key];for(const [n,k,unit] of [['CAPE','cape','J/kg'],['CIN','cin','J/kg'],['LCL','lcl','hPa'],['LFC','lfc','hPa'],['EL','el','hPa'],['LI','li','°C']])rows.push([key+' '+n,num(p?.[k])+' '+unit]);
+  const p=result.parcels[key];for(const [n,k,unit] of [['CAPE','cape','J/kg'],['CIN','cin','J/kg'],['LCL','lcl','hPa'],['LCL AGL','lclHeight','m'],['LFC','lfc','hPa'],['EL','el','hPa'],['LI','li','°C']])rows.push([key+' '+n,num(p?.[k])+' '+unit]);
  }
  for(const [i,z] of [1,3,6].entries())rows.push(['0–'+z+' km shear',num(result.shear[i],1)+' kt']);
  for(const [i,z] of [1,3].entries())rows.push(['0–'+z+' km SRH (RM)',num(result.srh[i])+' m²/s²']);
- rows.push(['PWAT (sampled column)',num(result.pwat,2)+' in'],['Effective SRH / shear','Not validated'],['DCAPE','Not validated']);
+ rows.push(['PWAT (sampled column)',num(result.pwat,2)+' in'],['Effective inflow base/top',result.effective?num(result.effective.bottom)+' / '+num(result.effective.top)+' m AGL':'—'],['Effective SRH (provisional)',num(result.effective?.esrh)+' m²/s²'],['Effective bulk shear (provisional)',num(result.effective?.ebwd,1)+' kt'],['STP fixed (profile)',num(result.fixed,2)],['STP effective (provisional)',num(result.stp,2)],['SCP (provisional)',num(result.scp,2)],['DCAPE (provisional)',num(result.dcape)+' J/kg']);
+ if(profile.model)rows.push(['STP fixed (native map)',num(profile.nativeFixedSTP,2)]);
  table.replaceChildren(...rows.map(([k,v])=>{const d=document.createElement('div'),a=document.createElement('span'),b=document.createElement('strong');a.textContent=k;b.textContent=v;d.append(a,b);return d;}));
  return result;
 }

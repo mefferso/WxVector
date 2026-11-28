@@ -25,7 +25,7 @@ export function createSoundings({panes,read,save}){
   finally{clearTimeout(timer);if(catalogTask===c)catalogTask=null;draw();}
  }
  function sync(){draw();void loadCatalog();}
- function cancel(){serial++;request?.abort();request=null;}
+ function cancel(){serial++;request?.abort();request=null;el('sounding-load-model').hidden=true;el('sounding-load-model').onclick=null;}
  function display(p){
   profile=p;profile.analysis=indices(p.levels,p.base);const utc=t=>new Date(t).toISOString().replace('T',' ').slice(0,16)+'Z';el('sounding-status').textContent=p.source+' · '+(p.init==null?utc(p.valid)+' · age '+Math.max(0,Math.round((Date.now()-p.valid)/60000))+' min':'Init '+utc(p.init)+' · Valid '+utc(p.valid)+' · native '+p.coords.map(x=>x.toFixed(3)).join(', '))+' · '+p.levels.length+' levels · '+(p.networkBytes==null?Math.round(p.bytes/1024)+' KiB':(p.networkBytes/1048576).toFixed(1)+' MiB downloaded');
   render();
@@ -63,16 +63,28 @@ export function createSoundings({panes,read,save}){
  host.addEventListener('pointerdown',e=>{pointers.set(e.pointerId,[e.clientX,e.clientY]);if(pointers.size===2){const [a,b]=[...pointers.values()];pinch={distance:Math.hypot(a[0]-b[0],a[1]-b[1]),zoom};}});
  host.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,[e.clientX,e.clientY]);if(pinch&&pointers.size===2){const [a,b]=[...pointers.values()];zoom=Math.max(1,Math.min(3,pinch.zoom*Math.hypot(a[0]-b[0],a[1]-b[1])/pinch.distance));host.style.width=zoom*100+'%';}});
  for(const event of ['pointerup','pointercancel','pointerleave'])host.addEventListener(event,e=>{pointers.delete(e.pointerId);pinch=null;});
+ const modelCache=new Map();
  async function openModel(selection){
-  cancel();const n=serial,c=new AbortController();request=c;const timer=setTimeout(()=>c.abort(),240000);
+  cancel();const key=[selection.model,selection.init,selection.hour,...selection.target.map(x=>x.toFixed(4))].join('|');
   profile=null;zoom=1;tab='skew';host.replaceChildren();table.replaceChildren();
   el('sounding-time').hidden=true;el('sounding-title').textContent=(selection.model==='RRFSH'?'RRFS Hourly':selection.model)+' · '+selection.target[1].toFixed(3)+'°, '+selection.target[0].toFixed(3)+'°';
-  el('sounding-status').textContent='Reading exact run/lead inventory… full pressure-level profiles may require tens to hundreds of MiB on a cold cache. Close to cancel.';
   if(!dialog.open)dialog.showModal();
+  if(modelCache.has(key)){display({...modelCache.get(key),networkBytes:0});return;}
+  const n=serial,c=new AbortController();request=c;const timer=setTimeout(()=>c.abort(),25000);
+  el('sounding-status').textContent='Reading exact run/lead inventory…';
   try{
-   const p=await selection.load(c.signal,p=>{if(n===serial)el('sounding-status').textContent='Reading GRIB ranges '+p.done+'/'+p.total+' · '+(p.planned/1048576).toFixed(1)+' MiB upper bound · '+(p.networkBytes/1048576).toFixed(1)+' MiB downloaded. Close to cancel.';});
-   if(n===serial)display(p);
-  }catch(e){if(n===serial)el('sounding-status').textContent=c.signal.aborted?'Model sounding canceled or timed out.':e.message;}
+   const plan=await selection.load(c.signal,()=>{},true);if(n!==serial)return;
+   el('sounding-status').textContent='Full profile upper bound '+(plan.planned/1048576).toFixed(1)+' MiB of GRIB ranges; actual download may be smaller (cached ranges and below-ground fields). Wi-Fi recommended.';
+   const button=el('sounding-load-model');button.hidden=false;
+   button.onclick=async()=>{
+    cancel();const n=serial,c=new AbortController();request=c;const timeout=setTimeout(()=>c.abort(),300000);
+    try{
+     const p=await selection.load(c.signal,p=>{if(n===serial)el('sounding-status').textContent='Reading GRIB ranges '+p.done+'/'+p.total+' · '+(p.networkBytes/1048576).toFixed(1)+' MiB downloaded. Close to cancel.';});
+     if(n===serial){modelCache.set(key,p);if(modelCache.size>8)modelCache.delete(modelCache.keys().next().value);display(p);}
+    }catch(e){if(n===serial)el('sounding-status').textContent=c.signal.aborted?'Model sounding canceled or timed out.':e.message;}
+    finally{clearTimeout(timeout);if(n===serial)request=null;}
+   };
+  }catch(e){if(n===serial)el('sounding-status').textContent=c.signal.aborted?'Inventory timed out.':e.message;}
   finally{clearTimeout(timer);if(n===serial)request=null;}
  }
  return {openModel,setActive(v){active=v;sync();},sync,click(pane,point){

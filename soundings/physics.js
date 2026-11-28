@@ -1,3 +1,4 @@
+import {fixedSTP,effectiveSTP,scp} from './severe.js';
 // All profile temperatures deg C, p hPa, z geopotential m, u/v kt.
 // Internal parcel calculation: liquid-water pseudoadiabatic, virtual T, Rd/g.
 export const RD=287.05, CP=1004.0, G=9.80665, EPS=.622, K=273.15, KT=.514444;
@@ -86,6 +87,40 @@ export function shear(rows,b,t){const l=layer(rows,b,t);return l?Math.hypot(l.at
 export function srh(rows,b,t,motion){
  const l=layer(rows,b,t);if(!l||!motion)return null;let sum=0;for(let i=1;i<l.length;i++){const a=l[i-1],b=l[i];sum+=(b.u-motion.u)*(a.v-motion.v)-(a.u-motion.u)*(b.v-motion.v);}return sum*KT*KT;
 }
+function effectiveLayer(rows,result,base){
+ if(!result.parcels.MU||result.parcels.MU.cape<100||!finite(base)||!result.motion)return null;
+ let bottom=null,top=null;
+ // First contiguous sequence meeting Thompson 2007 CAPE >=100 and CIN > -250.
+ for(const row of rows){
+  const p=parcel(rows,row),qualifies=p&&p.cape>=100&&p.cin>-250;
+  if(qualifies){if(!bottom)bottom=row;top=row;}
+  else if(bottom)break;
+ }
+ if(!bottom||!top||bottom.p===top.p||!finite(bottom.z)||!finite(top.z))return null;
+ const a=bottom.z-base,b=top.z-base,el=atPressure(rows,result.parcels.MU.el,['z']);
+ if(!el||!finite(el.z)||el.z<=bottom.z)return null;
+ const upper=a+(el.z-bottom.z)/2;
+ const esrh=srh(result.winds,a,b,result.motion.right),ebwd=shear(result.winds,a,upper);
+ if(!finite(esrh)||!finite(ebwd))return null;
+ return {bottom:a,top:b,esrh,ebwd};
+}
+function downdraftCAPE(rows){
+ const p0=rows[0].p;
+ // Minimum mean theta-e 100-hPa layer, candidate bases in lowest 400 hPa (NSHARP).
+ let best=null;
+ for(const row of rows.filter(r=>r.p>=p0-400&&r.p-100>=rows.at(-1).p)){
+  const ps=[row.p,...rows.filter(r=>r.p<row.p&&r.p>row.p-100).map(r=>r.p),row.p-100];
+  let sum=0,valid=true;
+  for(let i=1;i<ps.length;i++){const a=atPressure(rows,ps[i-1],['t','td']),b=atPressure(rows,ps[i],['t','td']);if(!a||!b){valid=false;break;}sum+=(ps[i-1]-ps[i])*(thetaE(a.p,a.t,a.td)+thetaE(b.p,b.t,b.td))/2;}
+  if(valid&&(!best||sum/100<best.mean))best={p:row.p-50,mean:sum/100};
+ }
+ if(!best)return null;const a=atPressure(rows,best.p,['t','td']);if(!a)return null;
+ const lcl=lclPressure(a.p,a.t,a.td),tlcl=lclTemperature(a.t,a.td);
+ let tk=moistStep(lcl,tlcl,a.p),p=a.p,delta=(a.t+K)-tk,energy=0;
+ const ps=[...rows.filter(r=>r.p>a.p).map(r=>r.p)].reverse();
+ for(const q of ps){const e=atPressure(rows,q,['t']);if(!e)return null;tk=moistStep(p,tk,q);const next=e.t+K-tk;energy+=RD*Math.log(q/p)*(delta+next)/2;p=q;delta=next;}
+ return Math.max(0,energy);
+}
 export function indices(levels,base){
  const rows=thermoRows(levels);const surface=rows[0];const winds=finite(base)?windProfile(levels,base):[];
  const motion=bunkers(winds);const result={winds,motion,parcels:{},shear:[1000,3000,6000].map(z=>shear(winds,0,z)),srh:[1000,3000].map(z=>srh(winds,0,z,motion?.right)),pwat:null};
@@ -93,6 +128,14 @@ export function indices(levels,base){
  const candidates=rows.filter(r=>r.p>=surface.p-300),mu=candidates.reduce((a,b)=>thetaE(a.p,a.t,a.td)>=thetaE(b.p,b.t,b.td)?a:b);
  result.parcels={SB:parcel(rows,surface),ML:parcel(rows,mixed(rows)),MU:parcel(rows,mu)};
  let water=0;for(let i=1;i<rows.length;i++){const a=rows[i-1],b=rows[i],q=x=>{const r=mix(x.p,x.td);return r/(1+r);};water+=(a.p-b.p)*100*(q(a)+q(b))/(2*G);}result.pwat=water/25.4;
- // Deliberately withhold effective-layer/DCAPE until reference validation and surface coverage are established.
+ const lclHeight=p=>{const z=p&&atPressure(rows,p.lcl,['z']);return z&&finite(base)?Math.max(0,z.z-base):null;};
+ const sb=result.parcels.SB,ml=result.parcels.ML,mu=result.parcels.MU;
+ for(const p of Object.values(result.parcels))if(p)p.lclHeight=lclHeight(p);
+ result.fixed=fixedSTP(sb?.cape,sb?.lclHeight,result.srh[0],finite(result.shear[2])?result.shear[2]*KT:NaN);
+ result.effective=effectiveLayer(rows,result,base);
+ const e=result.effective;
+ result.stp=effectiveSTP(ml?.cape,e?.esrh,finite(e?.ebwd)?e.ebwd*KT:NaN,ml?.lclHeight,ml?.cin,!!e);
+ result.scp=scp(mu?.cape,e?.esrh,finite(e?.ebwd)?e.ebwd*KT:NaN,!!e);
+ result.dcape=downdraftCAPE(rows);
  return result;
 }

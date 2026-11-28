@@ -239,7 +239,7 @@ export function createModelViewer(hooks) {
       label(state.slot, forecastTimeLines(modelLabel(state.model), product.label, init, frame.valid).join('\n'));
       if (interval) $(`model-label-${state.slot}`).title = interval;
       else $(`model-label-${state.slot}`).removeAttribute('title');
-      if (state.slot === 'a') summary(product.iem ? 'IEM imagery · no point values' : (interval || ''));
+      if (state.slot === 'a') summary(product.info ? 'Derived · '+product.info : product.iem ? 'IEM imagery · no point values' : (interval || ''));
       if (result) console.debug('WxVector model frame', { model: state.model, product: productKey, hour: frame.hour,
         bytes: result.bytes, networkMs: result.networkMs, decodeMs: result.decodeMs, shape: [result.width, result.height] });
     } catch (error) {
@@ -638,6 +638,7 @@ export function createModelViewer(hooks) {
       'Disk: '+(disk?.available?mib(disk.bytes)+' / '+mib(profile.disk)+' ('+disk.count+' entries)':disk?'Unavailable':'Checking…'),
       'Pending fields: '+cache.pending.size,
     ];
+    if(current&&MODEL_PRODUCTS[panes.a.current?.productKey]?.calculate)lines.push('Derived ingredients: '+mib(current.bytes||0)+' GRIB ranges (includes cached bytes)');
     if(current)lines.push('Grid: '+current.width+' × '+current.height+' · '+mib(frameBytes(current))+' per frame (includes shared geometry)');
     $('cache-stats').textContent=lines.join('\n');
   }
@@ -730,7 +731,7 @@ export function createModelViewer(hooks) {
     soundingSelection(slot,target){
       const current=panes[slot]?.current;
       if(!current||!current.result||!['HRRR','RRFSH'].includes(current.model)||!Number.isInteger(current.frame.hour))return null;
-      return {model:current.model,init:current.init,hour:current.frame.hour,valid:current.frame.valid,target:[...target],load:(signal,progress)=>cache.sounding({model:current.model,init:current.init,hour:current.frame.hour,target:[...target]},signal,progress)};
+      return {model:current.model,init:current.init,hour:current.frame.hour,valid:current.frame.valid,target:[...target],load:(signal,progress,planOnly=false)=>cache.sounding({model:current.model,init:current.init,hour:current.frame.hour,target:[...target],planOnly},signal,progress)};
     },
     sample(slot, target, compact = false) {
       if (slot === 'b' && compare !== 'model') return 'Mosaic · values unavailable';

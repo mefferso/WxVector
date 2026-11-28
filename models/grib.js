@@ -95,7 +95,7 @@ export function decodeModel(productKey, init, records, buffers, region = 'full')
       const src = storageIndex(grid, i+i0, j+j0);
       const dst = j*width+i;
       const first = fields[0].values[src];
-      const value = convert(fields.length === 2 ? Math.hypot(first, fields[1].values[src]) : first);
+      const value = product.calculate ? product.calculate(...fields.map(f=>f.values[src])) : convert(fields.length === 2 ? Math.hypot(first, fields[1].values[src]) : first);
       values[dst] = value;
       if (Number.isFinite(value) && value >= (product.minimum ?? -Infinity) && value <= (product.maximum ?? Infinity)) {
         pixels[dst] = Math.max(1, Math.min(255, 1 + Math.round((value - lo) * 254 / (hi - lo))));

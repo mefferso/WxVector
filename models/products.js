@@ -1,5 +1,7 @@
+import {fixedFromFields} from '../soundings/severe.js';
 // Fixed, high-contrast meteorological scales. No frame-dependent autoscaling.
 const scale = {
+  stp: [[0,'#35435d'],[0.5,'#1768e7'],[1,'#00c6e8'],[2,'#00b95a'],[3,'#b6e800'],[4,'#ffe800'],[6,'#ff8c00'],[8,'#ff3030'],[10,'#dc00cf'],[12,'#ffc8ff']],
   reflectivity: [[0,'#344767'],[10,'#1674e8'],[19,'#00c9ed'],[20,'#00b840'],[30,'#55ef00'],[39,'#a8f000'],[40,'#ffff00'],[45,'#ffb000'],[49,'#ff7800'],[50,'#ff2424'],[55,'#d00000'],[59,'#9f0000'],[60,'#ff00dc'],[65,'#b500ff'],[70,'#ffffff'],[75,'#ffc4f8'],[80,'#ffffff']],
   temperature: [[-30,'#6331ac'],[0,'#175ae8'],[20,'#00c5ff'],[32,'#c0faff'],[40,'#00d49b'],[50,'#3bdd24'],[65,'#f0ef00'],[80,'#ff9600'],[95,'#fa2525'],[105,'#b60045'],[120,'#ff8cf3']],
   dewpoint: [[-20,'#634537'],[20,'#be8b50'],[40,'#f8df80'],[50,'#a5e923'],[55,'#36cf32'],[60,'#00a97a'],[65,'#00cbef'],[70,'#1681ff'],[75,'#7f36f1'],[80,'#f52cde'],[85,'#ffc9f4']],
@@ -47,6 +49,7 @@ export const MODEL_PRODUCTS = {
   slp: science('Mean sea-level pressure', 'hPa', scale.pressure, [field(/^(MSLMA|PRMSL|MSLET)$/, 'mean sea level')], { convert: value => value / 100 }),
   hgt: science('500 hPa geopotential height', 'gpm', scale.heights, [field('HGT', '500 mb')], { digits: 0 }),
   wind500: science('500 hPa wind speed', 'kt', scale.wind, [field('UGRD', '500 mb'), field('VGRD', '500 mb')], { convert: windToKnots }),
+  stpFixed: science('STP fixed-layer (SB)','',scale.stp,[surface('CAPE'),field('HGT','level of adiabatic condensation from sfc'),field('HLCY','1000-0 m above ground'),meters('VUCSH','0-6000'),meters('VVCSH','0-6000')],{calculate:fixedFromFields,minimum:.1,digits:2,info:'Thompson et al. fixed-layer STP (2003; SPC/SHARPpy caps): native SBCAPE, surface-parcel LCL height AGL, native 0–1 km SRH, 0–6 km bulk wind difference. No CIN term. LCL 1 below 1 km, 0 above 2 km; shear zero below 12.5 m/s, capped at 30 m/s. Negative values masked to zero.'}),
   mlcin: science('90-hPa mixed-layer CIN','J/kg',scale.inhibition,[field('CIN','90-0 mb above ground')],{maximum:-1,digits:0}),
   mu255: science('255-hPa layer CAPE','J/kg',scale.instability,[field('CAPE','255-0 mb above ground')],{minimum:25,digits:0}),
   mu255cin: science('255-hPa layer CIN','J/kg',scale.inhibition,[field('CIN','255-0 mb above ground')],{maximum:-1,digits:0}),
@@ -110,8 +113,8 @@ addProb('pPwat50','Probability · PWAT >50 mm (~1.97 in)','PWAT',/^entire atmosp
 addProb('pQpfHalf','Neighborhood probability · 1h QPF >0.5 in','APCP','surface',12.7,{accumulation:true,accMinutes:60});
 addProb('pQpf2','Neighborhood probability · 1h QPF >2 in','APCP','surface',50.8,{accumulation:true,accMinutes:60});
 export const FIELDS = {
-  HRRR: ['ref', 'iemRef', 'iemType', 'qpf', 'cape', 'cin', 'mlcape', 'srh1', 'srh3', 'shear', 'uh', 'temp', 'dew', 'wind', 'slp', 'hgt', 'wind500'],
-  RRFSH: ['ref','ref1','ref4','maxref1','echoTop','vil','qpf1','qpfTotal','prate','pwat','cape','cin','mlcape','mlcin','mu255','mu255cin','srh1','srh3','shear','shear1','uh','uh03','uhInstant','hail','maxUp','temp','dew','rh2','wind','gust','slp','snowTotal',...pressureKeys],
+  HRRR: ['ref', 'iemRef', 'iemType', 'qpf', 'cape', 'cin', 'mlcape', 'srh1', 'srh3', 'shear', 'stpFixed', 'uh', 'temp', 'dew', 'wind', 'slp', 'hgt', 'wind500'],
+  RRFSH: ['ref','ref1','ref4','maxref1','echoTop','vil','qpf1','qpfTotal','prate','pwat','cape','cin','mlcape','mlcin','mu255','mu255cin','srh1','srh3','shear','shear1','stpFixed','uh','uh03','uhInstant','hail','maxUp','temp','dew','rh2','wind','gust','slp','snowTotal',...pressureKeys],
   RRFS: ['ref', 'qpf', 'temp', 'dew', 'wind', 'slp'],
   REFS: ['pRef', 'pCape', 'pUh', 'pQpf',...extraProbs],
   GFS: ['ref', 'qpf', 'cape', 'cin', 'srh3', 'temp', 'dew', 'wind', 'slp', 'hgt', 'wind500'],
@@ -124,7 +127,7 @@ export function productCategory(key){
  if(['ref','ref1','ref4','maxref1','echoTop','vil','iemRef','iemType'].includes(key))return 'Simulated radar';
  if(['qpf','qpf1','qpfTotal','prate','pwat','snowTotal'].includes(key))return 'Precipitation and moisture';
  if(['cape','cin','mlcape','mlcin','mu255','mu255cin'].includes(key))return 'Instability';
- if(['srh1','srh3','shear','shear1','uh','uh03','uhInstant','hail','maxUp'].includes(key))return 'Severe weather';
+ if(['srh1','srh3','shear','shear1','stpFixed','uh','uh03','uhInstant','hail','maxUp'].includes(key))return 'Severe weather';
  return 'Surface';
 }
 export function colorTable(product, bytes = 256) {
@@ -148,6 +151,7 @@ export function colorTable(product, bytes = 256) {
 
 // Tick positions are physical values on the same linear scale as the GPU palette.
 const ticksByScale = new Map([
+  [scale.stp,[0,1,2,4,6,8,10,12]],
   [scale.reflectivity,[0,10,20,30,40,50,60,70,80]],
   [scale.temperature,[-30,0,32,50,65,80,95,120]],
   [scale.dewpoint,[-20,0,20,40,55,70,85]],
