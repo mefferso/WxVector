@@ -1,13 +1,626 @@
-const el=id=>document.getElementById(id);
-const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
-const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
-let theme=read('wx.theme','dark'),opacity=Number(read('wx.opacity',75));
-if(!Number.isFinite(opacity))opacity=75;opacity=Math.max(0,Math.min(100,opacity));el('opacity').value=opacity;
-const style=()=> 'https://tiles.openfreemap.org/styles/'+(theme==='dark'?'dark':'positron');
-const tile=()=> 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::USCOMP-N0Q-0/{z}/{x}/{y}.png';
-let map,lastError=0;
-function status(s){el('status').textContent=s}
-function installRadar(){if(map.getSource('radar'))return;map.addSource('radar',{type:'raster',tiles:[tile()],tileSize:256,maxzoom:10,attribution:'Radar: Iowa Environmental Mesonet'});const before=map.getStyle().layers.find(l=>l.type==='symbol')?.id;map.addLayer({id:'radar',type:'raster',source:'radar',paint:{'raster-opacity':opacity/100,'raster-resampling':'nearest','raster-fade-duration':0}},before);status('Mosaic requested • waiting for tiles')}
-function refresh(){const s=map?.getSource('radar');if(!s)return;lastError=0;s.setTiles([tile()+'?refresh='+Math.floor(Date.now()/60000)]);status('Refresh requested • '+new Date().toLocaleTimeString())}
-try{map=new maplibregl.Map({container:'map',style:style(),center:read('wx.center',[-90.1,30.3]),zoom:read('wx.zoom',7),maxPitch:0});map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');map.on('style.load',installRadar);map.on('error',e=>{lastError=Date.now();status('Map/data error: '+(e.error?.message||'source unavailable'))});map.on('sourcedata',e=>{if(e.sourceId==='radar'&&e.isSourceLoaded&&Date.now()-lastError>60000)status('Mosaic source loaded • scan time unknown')});map.on('moveend',()=>{save('wx.center',map.getCenter().toArray());save('wx.zoom',map.getZoom())});el('theme').onclick=()=>{theme=theme==='dark'?'light':'dark';save('wx.theme',theme);map.setStyle(style())};el('opacity').oninput=e=>{opacity=Number(e.target.value);save('wx.opacity',opacity);if(map.getLayer('radar'))map.setPaintProperty('radar','raster-opacity',opacity/100)};el('refresh').onclick=refresh;el('gps').onclick=()=>{if(!navigator.geolocation){status('GPS unavailable');return}navigator.geolocation.getCurrentPosition(p=>map.flyTo({center:[p.coords.longitude,p.coords.latitude],zoom:Math.max(map.getZoom(),8)}),e=>status('GPS: '+e.message),{enableHighAccuracy:true,timeout:15000})};setInterval(()=>{if(!document.hidden)refresh()},120000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})}catch(e){status('Map initialization failed: '+e.message)}
-if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('Service worker:',e));
+import 'maplibre-gl/dist/maplibre-gl.css';
+import './style.css';
+import { fetchStations, listVolumes, SOURCE_MAX_AGE } from './radar/source.js';
+import { RadarWorker } from './radar/worker-client.js';
+import { PRODUCTS, decodeGate, stormRelative } from './radar/products.js';
+import { destination, findGate, inverse } from './radar/geometry.js';
+import { loopFrames, chooseCut } from './radar/timeline.js';
+import { makePane, displayPane, setStations, setMeasurement, setTheme, readView, syncMaps, refreshMosaic, displayModel } from './radar/maps.js';
+
+import { createModelViewer } from './models/viewer.js';
+
+const el = id => document.getElementById(id);
+const emptyReading = pane => { el(`reading-${pane.slot}`).hidden = true; };
+
+function read(key, fallback) {
+  try { return JSON.parse(localStorage.getItem('wx.' + key)) ?? fallback; } catch { return fallback; }
+}
+
+function save(key, value) {
+  try { localStorage.setItem('wx.' + key, JSON.stringify(value)); } catch { /* optional storage */ }
+}
+
+function status(message, state = '') {
+  el('status').textContent = message;
+  el('status').dataset.state = state;
+}
+
+const numberPref = (key, values, fallback) => values.includes(read(key)) ? read(key) : fallback;
+const radarProduct = (key, fallback) => Object.hasOwn(PRODUCTS, read(key)) ? read(key) : fallback;
+let theme = read('theme') === 'light' ? 'light' : 'dark';
+let opacity = Math.min(100, Math.max(0, Number(read('opacity', 75)) || 0)) / 100;
+let stations = [];
+let modelMode = false;
+let lastRadarSite = read('site', '');
+const savedFavorites = read('favorites', []);
+const favorites = new Set(Array.isArray(savedFavorites) ? savedFavorites : []);
+let site = null;
+let worker;
+let listRequest;
+let siteGeneration = 0;
+let renderGeneration = 0;
+let volumeInfo = null;
+let allFrames = [];
+let frames = [];
+let current = null;
+let live = true;
+let playing = false;
+let playTimer;
+let refreshFailure = '';
+let measuring = false;
+let points = [];
+let unbindMaps;
+const cache = new Map();
+const metadata = new Map();
+const inFlight = new Map();
+let cacheBytes = 0;
+const choices = {
+  a: { product: radarProduct('product-a', 'REF'), preferred: read('tilt-a') },
+  b: { product: radarProduct('product-b', 'VEL'), preferred: read('tilt-b') },
+};
+
+const handlers = {
+  site: id => chooseSite(stations.find(item => item.id === id)),
+  showStations: () => !modelMode,
+  click: mapClick,
+  isMeasuring: () => measuring,
+  error: event => {
+    if (!modelMode && !site && event.sourceId === 'mosaic') status('IEM mosaic tiles unavailable · retrying on refresh', 'error');
+    if (modelMode && event.sourceId === 'model-tiles') {
+      el('forecast-status').dataset.state = 'error';
+      el('forecast-status').textContent = 'One or more IEM forecast tiles failed to load';
+    }
+    if (event.error?.message === 'Map graphics context lost') status(event.error.message, 'error');
+    console.warn('WxVector map:', event.error?.message || event);
+  },
+};
+
+const a = makePane('map', theme, { center: read('center', [-90.1, 30.3]), zoom: read('zoom', 7) }, handlers);
+a.slot = 'a';
+let b;
+displayPane(a, { sweep: null, opacity, mosaic: true });
+a.map.on('moveend', () => {
+  const { center, zoom } = readView(a.map);
+  save('center', center);
+  save('zoom', zoom);
+});
+a.map.on('sourcedata', event => {
+  if (!modelMode && !site && event.sourceId === 'mosaic' && event.isSourceLoaded && el('status').dataset.state !== 'error') {
+    status('IEM latest mosaic · composite time unavailable');
+  }
+});
+
+el('opacity').value = Math.round(opacity * 100);
+el('duration').value = numberPref('duration', [15, 30, 45], 30);
+el('speed').value = numberPref('speed', [300, 600, 1200], 600);
+const savedMotion = read('motion', {});
+el('motion-direction').value = savedMotion?.direction ?? '';
+el('motion-speed').value = savedMotion?.knots ?? '';
+
+for (const slot of ['a', 'b']) {
+  const select = el(`product-${slot}`);
+  select.replaceChildren(...Object.entries(PRODUCTS).map(([key, product]) => new Option(
+    key === 'SRM' ? 'SRM · derived' : `${key} · ${product.name}`, key)));
+  select.value = choices[slot].product;
+  select.onchange = () => {
+    choices[slot] = { product: select.value, preferred: null };
+    save(`product-${slot}`, select.value);
+    save(`tilt-${slot}`, null);
+    if (select.value === 'SRM') el('motion').closest('details').open = true;
+    void renderFrame(current);
+    updateMotion();
+  };
+  el(`tilt-${slot}`).onchange = event => {
+    const cut = volumeInfo?.cuts.find(item => item.index === Number(event.target.value));
+    if (!cut) return;
+    choices[slot].preferred = { index: cut.index, angle: cut.angle };
+    save(`tilt-${slot}`, choices[slot].preferred);
+    void renderFrame(current);
+  };
+}
+
+function updateMotion() {
+  el('motion').hidden = !site || !(choices.a.product === 'SRM' || b && choices.b.product === 'SRM');
+}
+
+function motionValue() {
+  const direction = el('motion-direction').valueAsNumber;
+  const knots = el('motion-speed').valueAsNumber;
+  if (!(direction >= 0 && direction < 360 && knots >= 0 && knots <= 200)) return null;
+  return { direction, knots, speed: knots * 0.514444 };
+}
+
+function showReading(pane, message) {
+  const output = el(`reading-${pane.slot}`);
+  output.textContent = message;
+  output.hidden = false;
+}
+
+function clock(time) {
+  return new Date(time).toISOString().slice(11, 19) + 'Z';
+}
+
+function syncFrameControls() {
+  const index = Math.max(0, frames.findIndex(frame => frame.key === current?.key));
+  Object.assign(el('frame'), { max: Math.max(0, frames.length - 1), value: index, disabled: frames.length < 2 });
+  el('frame').setAttribute('aria-valuetext', current ? clock(current.time) : '');
+  el('back').disabled = index === 0;
+  el('forward').disabled = index >= frames.length - 1;
+  el('play').disabled = frames.length < 2;
+  el('latest').disabled = !frames.length;
+}
+
+function clearPane(pane) {
+  displayPane(pane, { sweep: null, opacity, mosaic: !modelMode && !site || modelMode && pane.slot === 'b' && el('compare').value === 'radar' });
+  if (!measuring) emptyReading(pane);
+}
+
+function cacheSweep(key, result) {
+  const bytes = result.values.byteLength + result.pixels.byteLength + result.vertices.byteLength;
+  cache.set(key, { result, bytes });
+  cacheBytes += bytes;
+  while (cache.size > 8 || cacheBytes > 40 * 1024 * 1024 && cache.size > 1) {
+    const oldest = cache.keys().next().value;
+    cacheBytes -= cache.get(oldest).bytes;
+    cache.delete(oldest);
+  }
+}
+
+function requestSweep(frame, product, index, motion) {
+  const key = [frame.key, product, index, motion?.direction, motion?.speed].join('|');
+  const cached = cache.get(key);
+  if (cached) {
+    cache.delete(key);
+    cache.set(key, cached);
+    return Promise.resolve(cached.result);
+  }
+  if (inFlight.has(key)) return inFlight.get(key);
+  const activeWorker = worker;
+  const job = activeWorker.ask({ action: 'sweep', key: frame.key, station: site.id, product, index, motion })
+    .then(result => {
+      if (worker === activeWorker) cacheSweep(key, result);
+      return result;
+    }).finally(() => {
+      if (inFlight.get(key) === job) inFlight.delete(key);
+    });
+  inFlight.set(key, job);
+  return job;
+}
+
+function tiltOptions(pane, cuts, selected) {
+  const product = choices[pane.slot].product;
+  const available = cuts.filter(cut => cut.products[product]);
+  const list = el(`tilt-${pane.slot}`);
+  const options = available.map(cut => new Option(`${cut.angle.toFixed(2)}° · #${cut.index}`, cut.index));
+  if (!selected) options.unshift(new Option(available.length ? 'Requested sweep unavailable' : 'No sweeps', ''));
+  list.replaceChildren(...options);
+  list.value = selected?.index ?? '';
+  list.disabled = !available.length;
+  list.title = 'Measured median elevation and cut number. Repeated low-level cuts are listed separately.';
+}
+
+function scanStatus(frame, loaded) {
+  const now = Date.now();
+  const latest = allFrames.at(-1);
+  const stale = !latest || now - latest.time > SOURCE_MAX_AGE;
+  const volumeAge = Math.max(0, Math.floor((now - frame.time) / 60_000));
+  const first = loaded[0];
+  const second = loaded[1];
+  const scan = item => item?.when ? `${item.product} ${clock(item.when.time)}` : '';
+  const clocks = [scan(first), scan(second)].filter(Boolean).join(' / ');
+  const parts = [clocks || `Volume ${clock(frame.time)}`, `${volumeAge} min old`];
+  if (stale) parts.push('Stale source');
+  if (volumeInfo.truncated) parts.push('Partial volume');
+  if (refreshFailure) parts.push(refreshFailure);
+  status(parts.join(' · '), stale || refreshFailure ? 'stale' : '');
+}
+
+async function renderFrame(frame) {
+  if (!frame || !site || !worker) return;
+  const revision = ++renderGeneration;
+  const activeWorker = worker;
+  const started = performance.now();
+  current = frame;
+  syncFrameControls();
+  status(`Loading ${site.id} · ${clock(frame.time)} volume`);
+  const panes = [a, b].filter(Boolean);
+  try {
+    let meta = metadata.get(frame.key);
+    if (!meta) {
+      meta = await worker.ask({ action: 'open', key: frame.key, station: site.id });
+      if (activeWorker === worker) {
+        metadata.set(frame.key, meta);
+        if (metadata.size > 24) metadata.delete(metadata.keys().next().value);
+      }
+    }
+    if (revision !== renderGeneration) return;
+    volumeInfo = meta;
+    const loaded = await Promise.all(panes.map(async pane => {
+      const { product, preferred } = choices[pane.slot];
+      const cut = chooseCut(meta.cuts, product, preferred);
+      tiltOptions(pane, meta.cuts, cut);
+      const motion = product === 'SRM' ? motionValue() : null;
+      let message = '';
+      let sweep = null;
+      if (!cut) message = `${product} · ${preferred ? 'requested elevation unavailable' : 'unavailable'} in this volume`;
+      else if (product === 'SRM' && !motion) message = 'Enter storm motion direction and speed in Display & tools.';
+      else {
+        try { sweep = await requestSweep(frame, product, cut.index, motion); }
+        catch (error) { message = error.message; }
+      }
+      return { pane, product, cut, when: cut?.products[product], motion, sweep, message };
+    }));
+    if (revision !== renderGeneration) return;
+    for (const item of loaded) {
+      const { pane, product, cut, motion, sweep, message, when } = item;
+      displayPane(pane, { sweep, opacity, mosaic: false });
+      Object.assign(pane, { product, cut, motion, when });
+      if (!measuring) {
+        emptyReading(pane);
+        if (message) showReading(pane, message);
+      }
+      if (sweep) console.debug('WxVector radar frame', {
+        station: site.id, key: frame.key, product, cut: cut.index, bytes: meta.bytes,
+        downloadMs: meta.downloadMs, decodeMs: meta.decodeMs, meshMs: sweep.buildMs,
+        readyMs: performance.now() - started, vcp: meta.vcp,
+      });
+    }
+    scanStatus(frame, loaded);
+  } catch (error) {
+    if (revision !== renderGeneration || activeWorker !== worker) return;
+    if (worker.closed) {
+      worker = new RadarWorker();
+      cache.clear();
+      cacheBytes = 0;
+    }
+    for (const pane of panes) clearPane(pane);
+    status(`${site.id} · ${error.message}`, 'error');
+  }
+}
+
+async function refreshRadar() {
+  if (modelMode) {
+    if (b && el('compare').value === 'radar') refreshMosaic(b);
+    return;
+  }
+  if (!site) {
+    status('Requesting IEM mosaic tiles');
+    refreshMosaic(a);
+    return;
+  }
+  if (listRequest) return;
+  const generation = siteGeneration;
+  const request = new AbortController();
+  listRequest = request;
+  const timeout = setTimeout(() => request.abort(), 15_000);
+  try {
+    allFrames = await (async () => {
+      const available = await listVolumes(site.id, request.signal);
+      if (siteGeneration !== generation) return allFrames;
+      return available;
+    })();
+    if (siteGeneration !== generation) return;
+    refreshFailure = '';
+    frames = loopFrames(allFrames, Number(el('duration').value));
+    syncFrameControls();
+    if (!frames.length) {
+      ++renderGeneration;
+      current = null;
+      stopPlay();
+      [a, b].filter(Boolean).forEach(clearPane);
+      status(`${site.id} · No Level II volumes listed in the past 90 minutes`, 'stale');
+      return;
+    }
+    const latest = frames.at(-1);
+    if (!current || live && latest.key !== current.key || !frames.some(frame => frame.key === current.key)) {
+      if (!current || live) await renderFrame(latest);
+      else if (!playing) await renderFrame(frames[0]);
+    } else if (volumeInfo && el('status').dataset.state !== 'error' && !playing) {
+      scanStatus(current, [a, b].filter(Boolean));
+    }
+  } catch (error) {
+    if (siteGeneration !== generation) return;
+    refreshFailure = 'Index refresh failed';
+    status(current ? `${site.id} · ${clock(current.time)} volume · ${refreshFailure}` :
+      `${site.id} · ${error.name === 'AbortError' ? 'Index request timed out' : error.message}`, 'error');
+  } finally {
+    clearTimeout(timeout);
+    if (listRequest === request) listRequest = null;
+  }
+}
+
+function stopPlay() {
+  playing = false;
+  clearTimeout(playTimer);
+  el('play').textContent = '▶';
+  el('play').setAttribute('aria-label', 'Play loop');
+}
+
+async function playbackTick() {
+  if (!playing || frames.length < 2) return stopPlay();
+  const next = (frames.findIndex(frame => frame.key === current?.key) + 1) % frames.length;
+  const start = performance.now();
+  await renderFrame(frames[next]);
+  if (playing) playTimer = setTimeout(playbackTick, Math.max(0, Number(el('speed').value) - (performance.now() - start)));
+}
+
+function step(offset) {
+  stopPlay();
+  live = false;
+  const next = (frames.findIndex(frame => frame.key === current?.key) + offset);
+  if (frames[next]) void renderFrame(frames[next]);
+}
+
+function updateSplit(enabled) {
+  if (enabled === Boolean(b)) return;
+  el('pane-b').hidden = !enabled;
+  el('maps').classList.toggle('is-split', enabled);
+  el('dual').setAttribute('aria-pressed', String(enabled));
+  if (enabled) {
+    b = makePane('map-b', theme, readView(a.map), handlers);
+    b.slot = 'b';
+    displayPane(b, { sweep: null, opacity, mosaic: false });
+    unbindMaps = syncMaps(a.map, b.map);
+  } else {
+    unbindMaps?.();
+    b.map.remove();
+    b = null;
+  }
+  requestAnimationFrame(() => { a.map.resize(); b?.map.resize(); });
+  updateMotion();
+}
+
+function chooseSite(selected) {
+  if (selected?.id === site?.id) {
+    if (el('sites').open) el('sites').close();
+    return;
+  }
+  if (el('sites').open) el('sites').close();
+  ++siteGeneration;
+  ++renderGeneration;
+  stopPlay();
+  listRequest?.abort();
+  listRequest = null;
+  worker?.close();
+  cache.clear();
+  cacheBytes = 0;
+  inFlight.clear();
+  metadata.clear();
+  site = selected || null;
+  current = null;
+  volumeInfo = null;
+  refreshFailure = '';
+  frames = [];
+  allFrames = [];
+  live = true;
+  worker = site ? new RadarWorker() : null;
+  if (!modelMode) {
+    lastRadarSite = site?.id || '';
+    save('site', lastRadarSite);
+  }
+  el('open-sites').textContent = site?.id || 'U.S. mosaic';
+  el('mode-title').textContent = site ? `${site.id} · ${site.name}` : 'National reflectivity mosaic';
+  for (const id of ['controls-a', 'native-options', 'timeline', 'dual']) el(id).hidden = !site;
+  for (const pane of [a, b].filter(Boolean)) clearPane(pane);
+  setStations(a, modelMode ? [] : stations, site?.id);
+  if (!site) {
+    updateSplit(false);
+    resetMeasure();
+    status('IEM latest mosaic · composite time unavailable');
+  } else {
+    tiltOptions(a, [], null);
+    updateSplit(read('split', false));
+    if (b) tiltOptions(b, [], null);
+    status(`Checking ${site.id} Level II archive…`);
+    void refreshRadar();
+  }
+  syncFrameControls();
+  updateMotion();
+}
+
+function siteResults() {
+  const term = el('site-search').value.trim().toLowerCase();
+  const sorted = stations.filter(item => `${item.id} ${item.name}`.toLowerCase().includes(term));
+  sorted.sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id)) || a.id.localeCompare(b.id));
+  const rows = sorted.map(station => {
+    const row = document.createElement('div');
+    row.className = 'site-row';
+    const select = document.createElement('button');
+    select.textContent = `${station.id} · ${station.name}`;
+    select.onclick = () => chooseSite(station);
+    const favorite = document.createElement('button');
+    favorite.textContent = favorites.has(station.id) ? '★' : '☆';
+    favorite.setAttribute('aria-label', `Favorite ${station.id}`);
+    favorite.setAttribute('aria-pressed', String(favorites.has(station.id)));
+    favorite.onclick = () => {
+      if (favorites.has(station.id)) favorites.delete(station.id);
+      else favorites.add(station.id);
+      save('favorites', [...favorites]);
+      siteResults();
+    };
+    row.append(select, favorite);
+    return row;
+  });
+  el('site-results').replaceChildren(...(rows.length ? rows : [stations.length ? 'No matching WSR-88D sites.' : 'Radar site catalog unavailable.']));
+}
+
+function resetMeasure() {
+  measuring = false;
+  points = [];
+  el('measure').setAttribute('aria-pressed', 'false');
+  for (const pane of [a, b].filter(Boolean)) {
+    setMeasurement(pane, []);
+    emptyReading(pane);
+  }
+}
+
+function mapClick(pane, target) {
+  if (modelMode) return models.tap(pane.slot, target);
+  if (measuring) {
+    if (points.length >= 2) points = [];
+    points.push(target);
+    let line = points;
+    let message = 'Tap an end point.';
+    if (points.length === 2) {
+      const { distance, bearing } = inverse(...points);
+      line = Array.from({ length: 33 }, (_, i) => destination(points[0], bearing, distance * i / 32));
+      message = `${(distance / 1.609344).toFixed(1)} mi / ${distance.toFixed(1)} km · ${bearing.toFixed(1)}° true`;
+    }
+    for (const surface of [a, b].filter(Boolean)) {
+      setMeasurement(surface, points, line);
+      showReading(surface, message);
+    }
+    return;
+  }
+  if (!pane.sweep) return;
+  const hit = findGate(pane.sweep, target);
+  if (!hit) return showReading(pane, 'Outside sampled gate coverage');
+  const { ray, range, height, raw } = hit;
+  const result = decodeGate(raw, ray.scale, ray.offset);
+  const { product, motion } = pane;
+  const spec = PRODUCTS[product];
+  const value = product === 'SRM' && !result.status ? stormRelative(result.value, ray.azimuth, ray.elevation, motion) : result.value;
+  const reading = result.status || `${value.toFixed(spec.digits)} ${spec.unit}`;
+  const feet = Math.round((height * 1000 + pane.sweep.altitude) * 3.28084);
+  const motionLabel = product === 'SRM' ? ` · toward ${motion.direction}°/${motion.knots} kt` : '';
+  const nyquist = (product === 'VEL' || product === 'SRM') && ray.nyquist !== null ? ` · Nyquist ±${ray.nyquist.toFixed(1)} m/s` : '';
+  showReading(pane, `${product} ${reading}${motionLabel}\n${range.toFixed(2)} km slant · ${ray.azimuth.toFixed(2)}° az · ${ray.elevation.toFixed(2)}° el\n${feet.toLocaleString()} ft MSL beam center · 4/3 Earth${nyquist}`);
+}
+
+el('open-sites').onclick = () => { el('site-search').value = ''; siteResults(); el('sites').showModal(); };
+el('site-search').oninput = siteResults;
+el('site-search').onkeydown = event => {
+  if (event.key === 'Enter') el('site-results').querySelector('button')?.click();
+};
+el('mosaic').onclick = () => chooseSite(null);
+el('theme').onclick = () => {
+  theme = theme === 'dark' ? 'light' : 'dark';
+  save('theme', theme);
+  [a, b].filter(Boolean).forEach(pane => setTheme(pane, theme));
+};
+el('gps').onclick = () => {
+  const report = message => {
+    if (!modelMode) status(message, 'error');
+    else {
+      el('forecast-status').dataset.state = 'error';
+      el('forecast-status').textContent = message;
+    }
+  };
+  if (!navigator.geolocation) return report('GPS unavailable');
+  navigator.geolocation.getCurrentPosition(pos => a.map.flyTo({
+    center: [pos.coords.longitude, pos.coords.latitude], zoom: Math.max(a.map.getZoom(), 8),
+  }), error => report(`GPS · ${error.message}`), { enableHighAccuracy: true, timeout: 15_000 });
+};
+el('opacity').oninput = event => {
+  opacity = Number(event.target.value) / 100;
+  save('opacity', opacity * 100);
+  for (const pane of [a, b].filter(Boolean)) displayPane(pane, { opacity, sweep: pane.sweep, mosaic: !modelMode && !site || modelMode && pane.slot === 'b' && el('compare').value === 'radar' });
+};
+el('dual').onclick = () => {
+  updateSplit(!b);
+  save('split', Boolean(b));
+  void renderFrame(current);
+};
+el('refresh').onclick = () => {
+  if (site && current && el('status').dataset.state === 'error' && !refreshFailure) void renderFrame(current);
+  else void refreshRadar();
+};
+el('latest').onclick = () => { stopPlay(); live = true; void renderFrame(frames.at(-1)); };
+el('play').onclick = () => {
+  if (playing) return stopPlay();
+  live = false;
+  playing = true;
+  el('play').textContent = 'Ⅱ';
+  el('play').setAttribute('aria-label', 'Pause loop');
+  void playbackTick();
+};
+el('back').onclick = () => step(-1);
+el('forward').onclick = () => step(1);
+el('frame').oninput = event => { stopPlay(); live = false; void renderFrame(frames[Number(event.target.value)]); };
+el('duration').onchange = event => {
+  save('duration', Number(event.target.value));
+  frames = loopFrames(allFrames, Number(event.target.value));
+  if (!frames.some(item => item.key === current?.key)) void renderFrame(frames.at(-1));
+  syncFrameControls();
+};
+el('speed').onchange = event => save('speed', Number(event.target.value));
+el('measure').onclick = () => {
+  if (measuring) return resetMeasure();
+  measuring = true;
+  el('measure').setAttribute('aria-pressed', 'true');
+  showReading(a, 'Tap a start point.');
+};
+for (const id of ['motion-direction', 'motion-speed']) el(id).onchange = () => {
+  const motion = motionValue();
+  if (motion) save('motion', motion);
+  void renderFrame(current);
+};
+
+const paneFor = slot => slot === 'a' ? a : b;
+const models = createModelViewer({
+  read,
+  save,
+  paint: (slot, frame, tile) => {
+    const pane = paneFor(slot);
+    if (pane) displayModel(pane, frame, tile);
+  },
+  compare: mode => {
+    updateSplit(Boolean(mode));
+    el('controls-b').hidden = modelMode;
+    if (b) {
+      clearPane(b);
+      if (mode === 'radar') displayModel(b, null, null);
+    }
+  },
+  reading: (slot, message) => {
+    const pane = paneFor(slot);
+    if (pane) showReading(pane, message);
+  },
+  clearReading: slot => {
+    const pane = paneFor(slot);
+    if (pane) emptyReading(pane);
+  },
+});
+
+function switchMode(useModels) {
+  modelMode = useModels;
+  save('mode', useModels ? 'models' : 'radar');
+  el('mode').textContent = useModels ? 'Radar' : 'Models';
+  el('open-sites').hidden = useModels;
+  el('radar-status').hidden = useModels;
+  if (useModels) {
+    chooseSite(null);
+    clearPane(a);
+    setStations(a, [], null);
+    void models.open();
+  } else {
+    models.close();
+    el('controls-b').hidden = false;
+    clearPane(a);
+    const selected = stations.find(item => item.id === lastRadarSite);
+    setStations(a, stations, selected?.id);
+    if (selected) chooseSite(selected);
+    else void refreshRadar();
+  }
+}
+
+el('mode').onclick = () => switchMode(!modelMode);
+if (read('mode', 'models') === 'models') switchMode(true);
+
+const catalog = fetchStations().then(items => {
+  stations = items;
+  setStations(a, modelMode ? [] : items, site?.id);
+  const initial = stations.find(item => item.id === lastRadarSite);
+  if (!modelMode && initial) chooseSite(initial);
+  if (el('sites').open) siteResults();
+}).catch(error => console.warn('WxVector catalog:', error.message));
+
+setInterval(() => { if (!document.hidden) void refreshRadar(); }, 90_000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopPlay();
+  else void refreshRadar();
+});
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(error => console.warn('WxVector offline shell:', error));
+}
+void catalog;

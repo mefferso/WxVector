@@ -1,0 +1,26 @@
+{
+  "name": "wxvector",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test",
+    "postinstall": "node scripts/patch-decoder.js"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@azohra/meteo.grib": "0.1.5",
+    "@azohra/meteo.j2k": "0.2.1",
+    "fflate": "0.8.3",
+    "maplibre-gl": "6.20.0",
+    "nexrad-level-2-data": "3.0.2"
+  },
+  "devDependencies": {
+    "vite": "7.3.8"
+  }
+}
