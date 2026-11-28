@@ -2,18 +2,24 @@ import { FrameStore, LOOP_BUDGET } from './loop.js';
 export const forecastKey = (frame, product) => `${frame.url}:${frame.hour}:${product}`;
 
 export class ForecastCache {
-  constructor(region = 'se', diskEnabled = true) {
+  constructor(region = 'gulf', diskEnabled = true, profile) {
     this.region = region;
     this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-    this.store = new FrameStore(LOOP_BUDGET);
+    this.store = new FrameStore(profile?.ram ?? LOOP_BUDGET);
+    this.stats={hits:0,misses:0,joins:0,diskHits:0,decodedDiskHits:0};
+    this.diskStats=null;
+    this.worker.postMessage({diskLimit:profile?.disk ?? 128*1024*1024});
     this.pending = new Map();
     this.serial = 0;
     this.setDisk(diskEnabled);
-    this.worker.onmessage = ({ data: { id, result, error } }) => {
+    this.worker.onmessage = ({ data: { id, result, error, diskStats } }) => {
+      if(diskStats){this.diskStats=diskStats;return;}
       const job = [...this.pending.values()].find(item => item.id === id);
       if (!job) return;
       this.pending.delete(job.key);
       if (error) { job.reject(new Error(error)); return; }
+      this.stats.diskHits+=result.diskHits||0;
+      this.stats.decodedDiskHits+=result.decodedDiskHit?1:0;
       try { this.store.put(job.key,result); }
       catch(error) { job.reject(error); return; }
       job.resolve(result);
@@ -25,11 +31,12 @@ export class ForecastCache {
     };
   }
 
-  load(frame, product, init) {
+  load(frame, product, init, foreground = false) {
     const key = forecastKey(frame, product);
     const cached = this.store.get(key);
-    if (cached) return Promise.resolve(cached);
-    if (this.pending.has(key)) return this.pending.get(key).promise;
+    if (cached) {if(foreground)this.stats.hits++;return Promise.resolve(cached);}
+    if (this.pending.has(key)) {if(foreground)this.stats.joins++;return this.pending.get(key).promise;}
+    if(foreground)this.stats.misses++;
     if (this.failure) return Promise.reject(this.failure);
     const id = ++this.serial;
     let resolve;
@@ -40,6 +47,8 @@ export class ForecastCache {
     return promise;
   }
 
+  setProfile(profile){this.store.resize(profile.ram);this.worker.postMessage({diskLimit:profile.disk});}
+  requestDiskStats(){this.worker.postMessage({diskStats:true});}
   setDisk(enabled){this.worker.postMessage({diskEnabled:Boolean(enabled)});}
   has(frame,product){return this.store.has(forecastKey(frame,product));}
   async retain(frame,product,init){

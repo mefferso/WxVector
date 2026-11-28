@@ -13,12 +13,12 @@ export function loopBytes(frame,count){
   return frame.vertices.byteLength+(frameBytes(frame)-frame.vertices.byteLength)*count;
 }
 // Nearest-first window around the selected valid time; never invent hours.
-export function autoWindow(frames,index,hours,limit){
+export function autoWindow(frames,index,hours,limit,direction=0){
   const current=frames[index];
-  if(!current||hours<=0||limit<1)return [];
-  return frames.map((frame,i)=>({frame,i,d:Math.abs(frame.hour-current.hour)}))
-    .filter(x=>x.d<=hours/2)
-    .sort((a,b)=>a.d-b.d||b.i-a.i)
+  if(!current||hours===0||limit<1)return [];
+  return frames.map((frame,i)=>({frame,i,d:Math.abs(frame.hour-current.hour),delta:frame.hour-current.hour}))
+    .filter(x=>hours===-1||x.d<=hours*(direction&&Math.sign(x.delta)===direction?2/3:direction?1/3:1/2))
+    .sort((a,b)=>(a.d*(direction&&Math.sign(a.delta)===direction?.75:1))-(b.d*(direction&&Math.sign(b.delta)===direction?.75:1))||b.i-a.i)
     .slice(0,limit).map(x=>x.frame);
 }
 export class FrameStore {
@@ -45,6 +45,10 @@ export class FrameStore {
     this.bytes=bytes;
   }
   remove(key){this.entries.delete(key);this.recalculate();}
+  resize(maxBytes){
+    this.maxBytes=maxBytes;
+    for(const [key] of this.entries){if(this.bytes<=maxBytes)break;if(!this.pins.has(key))this.remove(key);}
+  }
   put(key,result){
     const existing=[...this.entries.values()].find(e=>result.renderGridKey!=null&&e.result.renderGridKey===result.renderGridKey&&e.result.vertices.length===result.vertices.length);
     if(existing)result.vertices=existing.result.vertices;

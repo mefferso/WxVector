@@ -62,10 +62,11 @@ export function storageIndex(grid, i, j) {
 
 // Retain original grid metadata and crop in native i/j coordinates.
 export const SOUTHEAST_BOUNDS = [-105, 23, -72, 40];
+export const MODEL_REGIONS = {se:SOUTHEAST_BOUNDS,gulf:[-98,25,-81,35],local:[-94,27,-85,33.5]};
 export function gridWindow(grid, region = 'full') {
   const full = {i0:0,j0:0,width:grid.ni,height:grid.nj};
-  if (region !== 'se') return full;
-  const [west,south,east,north] = SOUTHEAST_BOUNDS;
+  if (!Object.hasOwn(MODEL_REGIONS,region)) return full;
+  const [west,south,east,north] = MODEL_REGIONS[region];
   const geometry = gridGeometry(grid);
   const points = [];
   // Sample the perimeter, not only corners: Lambert parallels curve in grid space.

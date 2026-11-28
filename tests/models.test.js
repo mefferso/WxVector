@@ -89,3 +89,11 @@ test('Southeast crop of global model retains native cell indexing', () => {
   assert.equal(sampleGrid({grid,window,values},[10,30]),null);
   assert.equal(gridMesh(grid,window).global,false);
 });
+
+test('smaller Gulf and local windows retain native resolution and New Orleans grid values',()=>{
+ const grid={kind:'lambert',ni:1799,nj:1059,earthRadiusM:6371229,iScansNegatively:false,jScansPositively:true,latitudeOfFirstGridPoint:21.138123,longitudeOfFirstGridPoint:237.280472,laD:38.5,loV:262.5,dxM:3000,dyM:3000,latin1:38.5,latin2:38.5,projectionCentreFlag:0};
+ const se=gridWindow(grid,'se'),gulf=gridWindow(grid,'gulf'),local=gridWindow(grid,'local');
+ assert.ok(local.width*local.height<gulf.width*gulf.height&&gulf.width*gulf.height<se.width*se.height);
+ for(const window of [gulf,local]){const values=new Float32Array(window.width*window.height);values[(234-window.j0)*window.width+1138-window.i0]=42;assert.equal(sampleGrid({grid,window,values},[-90.1,30.3]).value,42);}
+ console.log('HRRR windows',JSON.stringify({se,gulf,local}));
+});

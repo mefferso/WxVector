@@ -219,3 +219,6 @@ body.center-sampling .reading { display:none; }
 #model-cache-track span { flex:1; min-width:0; background:transparent; }
 #model-cache-track span.cached { background:#64d9ff; }
 #model-cache-track span.pending { background:#a0aebc; }
+
+#cache-stats { white-space:pre-wrap; font:11px/1.5 system-ui,sans-serif; color:var(--secondary); margin:4px 0; font-variant-numeric:tabular-nums; }
+#cache-diagnostics { margin:4px 0; }

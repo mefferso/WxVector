@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {PROFILES,frameCapacity,profileFor} from '../models/performance.js';
+test('profile budgets and shared geometry capacity',()=>{assert.equal(profileFor('invalid'),PROFILES.performance);assert.equal(PROFILES.maximum.ram,256*1024*1024);const frame={vertices:new Float32Array(4),values:new Float32Array(4),pixels:new Uint8Array(4),table:new Uint8Array(4)};assert.equal(frameCapacity(frame,16+24*10),10);assert.equal(frameCapacity(frame,5),0);});

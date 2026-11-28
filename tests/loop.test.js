@@ -37,3 +37,15 @@ test('automatic preload stays near selected time and obeys limits',()=>{
  assert.deepEqual(autoWindow(frames,4,0,5),[]);
  assert.equal(autoWindow(frames,0,6,10).length,4);
 });
+
+test('entire-run mode and directional window select actual available hours',()=>{
+ const frames=Array.from({length:49},(_,hour)=>({hour}));
+ assert.equal(autoWindow(frames,24,-1,49).length,49);
+ const forward=autoWindow(frames,24,12,49,1).map(f=>f.hour);
+ assert.equal(Math.min(...forward),20);assert.equal(Math.max(...forward),32);
+ const backward=autoWindow(frames,24,12,49,-1).map(f=>f.hour);
+ assert.equal(Math.min(...backward),16);assert.equal(Math.max(...backward),28);
+});
+test('shrinking cache evicts unpinned frames',()=>{
+ const size=frameBytes(frame()),store=new FrameStore(size*3);for(const k of ['a','b','c'])store.put(k,frame());store.resize(size);assert.equal(store.bytes,size);assert.equal(store.has('c'),true);
+});

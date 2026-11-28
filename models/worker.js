@@ -1,6 +1,6 @@
 import { decodeModel, fieldPlan, parseIndex, rangeHeader } from './grib.js';
 import { request } from './source.js';
-import { readRange, writeRange } from './disk.js';
+import { readRange, writeRange, readDecoded, writeDecoded, setDiskLimit, getDiskStats } from './disk.js';
 let diskEnabled=true;
 
 const indexes = new Map();
@@ -8,12 +8,13 @@ const controllers = new Map();
 const ranges = new Map();
 let rangeBytes = 0;
 const rangeLimit = 32 * 1024 * 1024;
-async function cachedRange(url, range, signal) {
+async function cachedRange(url, range, signal, counters) {
   const key = url + '|' + range;
   if (ranges.has(key)) {
     const hit = ranges.get(key); ranges.delete(key); ranges.set(key, hit); return hit;
   }
   let data=diskEnabled?await readRange(key):null;
+  if(data)counters.diskHits++;
   if(signal.aborted)throw new DOMException('Canceled','AbortError');
   if(!data){
     data=await request(url, {signal, headers:{Range:range}});
@@ -38,6 +39,8 @@ async function indexFor(url, signal) {
 
 self.onmessage = async ({ data }) => {
   if(typeof data.diskEnabled==='boolean'){diskEnabled=data.diskEnabled;return;}
+  if(typeof data.diskLimit==='number'){setDiskLimit(data.diskLimit);return;}
+  if(data.diskStats){self.postMessage({diskStats:await getDiskStats()});return;}
   const { id, url, product, init, hour, cancel, region } = data;
   if (cancel) {
     controllers.get(id)?.abort();
@@ -46,18 +49,25 @@ self.onmessage = async ({ data }) => {
   const controller = new AbortController();
   controllers.set(id, controller);
   const start = performance.now();
+  const counters={diskHits:0};
+  // Bump this schema on changes to palettes, projection, conversion or grid geometry.
+  const decodedKey='decoded:v1|'+[url,product,init,hour,region].join('|');
   try {
+    const saved=diskEnabled?await readDecoded(decodedKey):null;
+    if(controller.signal.aborted)return;
+    if(saved){const result={...saved,networkMs:0,decodeMs:0,bytes:0,diskHits:0,decodedDiskHit:true};self.postMessage({id,result},[result.values.buffer,result.pixels.buffer,result.vertices.buffer,result.table.buffer]);return;}
     const plan = fieldPlan(await indexFor(url, controller.signal), product, init, hour);
     const requests = new Map();
     const buffers = await Promise.all(plan.map(record => {
       const range = rangeHeader(record);
-      if (!requests.has(range)) requests.set(range, cachedRange(url, range, controller.signal));
+      if (!requests.has(range)) requests.set(range, cachedRange(url, range, controller.signal, counters));
       return requests.get(range);
     }));
     const bytes = (await Promise.all([...requests.values()])).reduce((sum, buffer) => sum + buffer.byteLength, 0);
     const networkMs = performance.now() - start;
     if (controller.signal.aborted) return;
-    const result = { ...decodeModel(product, init, plan, buffers, region), networkMs, bytes };
+    const result = { ...decodeModel(product, init, plan, buffers, region), networkMs, bytes, diskHits:counters.diskHits };
+    if(diskEnabled)writeDecoded(decodedKey,result);
     self.postMessage({ id, result }, [result.values.buffer, result.pixels.buffer, result.vertices.buffer, result.table.buffer]);
   } catch (error) {
     self.postMessage({ id, error: error.name === 'AbortError' ? 'Forecast request timed out or was canceled' : error.message });

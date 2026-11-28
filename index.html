@@ -93,10 +93,12 @@
         <label><span class="sr-only">Comparison forecast product</span><select id="field-b"></select></label>
         <label><span class="sr-only">Comparison model run</span><select id="run-b"></select></label>
       </div>
-      <div class="model-controls"><label>Model coverage <select id="model-region"><option value="se">Southeast (fast)</option><option value="full">Full domain</option></select></label></div>
-      <div class="model-controls"><label>Auto preload <select id="auto-cache-hours"><option value="0">Off (adjacent only)</option><option value="6">6-hour window</option><option value="12">12-hour window</option><option value="24">24-hour window</option></select></label></div>
+      <div class="model-controls"><label>Model coverage <select id="model-region"><option value="local">LA–MS–AL (fastest)</option><option value="gulf">Central Gulf Coast</option><option value="se">Southeast</option><option value="full">Full domain</option></select></label></div>
+      <div class="model-controls"><label>Cache profile <select id="cache-profile"><option value="balanced">Balanced · 96 MiB</option><option value="performance">Performance · 192 MiB</option><option value="maximum">Maximum · 256 MiB</option></select></label></div>
+      <div class="model-controls"><label>Auto preload <select id="auto-cache-hours"><option value="0">Off (adjacent only)</option><option value="6">6-hour window</option><option value="12">12-hour window</option><option value="24">24-hour window</option><option value="-1">Entire published run</option></select></label></div>
       <div class="model-controls"><label><input id="favorite-cache" type="checkbox"> Preload quick products at selected time</label></div>
       <div class="model-controls"><label><input id="disk-cache" type="checkbox"> Reuse downloaded fields after reopening</label></div>
+      <details id="cache-diagnostics"><summary>Cache diagnostics</summary><pre id="cache-stats" aria-live="off">No native model data loaded</pre></details>
       <div class="model-controls"><label class="model-speed">Playback speed <select id="model-speed"><option value="840">0.5×</option><option value="420">1×</option><option value="210">2×</option></select></label></div>
       </details>
     </section>
