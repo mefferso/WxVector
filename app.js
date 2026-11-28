@@ -79,7 +79,9 @@ const a = makePane('map', theme, { center: read('center', [-90.1, 30.3]), zoom: 
 a.slot = 'a';
 let b;
 let gpsWatch = null, gpsGeneration = 0, gpsPosition = null;
+let centerSampling = false, sampleRAF = null;
 displayPane(a, { sweep: null, opacity, mosaic: true });
+bindCenterSampler(a);
 a.map.on('moveend', () => {
   const { center, zoom } = readView(a.map);
   save('center', center);
@@ -154,6 +156,7 @@ function syncFrameControls() {
 function clearPane(pane) {
   displayPane(pane, { sweep: null, opacity, mosaic: !modelMode && !site || modelMode && pane.slot === 'b' && el('compare').value === 'radar' });
   if (!measuring) emptyReading(pane);
+  scheduleCenterSample();
 }
 
 function cacheSweep(key, result) {
@@ -267,6 +270,7 @@ async function renderFrame(frame) {
       });
     }
     scanStatus(frame, loaded);
+    scheduleCenterSample();
   } catch (error) {
     if (revision !== renderGeneration || activeWorker !== worker) return;
     if (worker.closed) {
@@ -360,6 +364,7 @@ function updateSplit(enabled) {
   if (enabled) {
     b = makePane('map-b', theme, readView(a.map), handlers);
     b.slot = 'b';
+    bindCenterSampler(b);
     setLocation(b, gpsPosition);
     displayPane(b, { sweep: null, opacity, mosaic: false });
     unbindMaps = syncMaps(a.map, b.map);
@@ -370,6 +375,7 @@ function updateSplit(enabled) {
   }
   requestAnimationFrame(() => { a.map.resize(); b?.map.resize(); });
   updateMotion();
+  scheduleCenterSample();
 }
 
 function chooseSite(selected) {
@@ -457,6 +463,7 @@ function resetMeasure() {
 }
 
 function mapClick(pane, target) {
+  if (centerSampling) return;
   if (modelMode) return models.tap(pane.slot, target);
   if (measuring) {
     if (points.length >= 2) points = [];
@@ -475,18 +482,24 @@ function mapClick(pane, target) {
     return;
   }
   if (!pane.sweep) return;
+  showReading(pane, radarSampleText(pane, target));
+}
+
+function radarSampleText(pane, target, compact = false) {
+  if (!pane.sweep) return pane.mosaic ? 'Mosaic · values unavailable' : 'No displayed radar sweep';
   const hit = findGate(pane.sweep, target);
-  if (!hit) return showReading(pane, 'Outside sampled gate coverage');
+  if (!hit) return 'Outside sampled gate coverage';
   const { ray, range, height, raw } = hit;
   const result = decodeGate(raw, ray.scale, ray.offset);
   const { product, motion } = pane;
   const spec = PRODUCTS[product];
   const value = product === 'SRM' && !result.status ? stormRelative(result.value, ray.azimuth, ray.elevation, motion) : result.value;
   const reading = result.status || `${value.toFixed(spec.digits)} ${spec.unit}`;
+  if (compact) return reading;
   const feet = Math.round((height * 1000 + pane.sweep.altitude) * 3.28084);
   const motionLabel = product === 'SRM' ? ` · toward ${motion.direction}°/${motion.knots} kt` : '';
   const nyquist = (product === 'VEL' || product === 'SRM') && ray.nyquist !== null ? ` · Nyquist ±${ray.nyquist.toFixed(1)} m/s` : '';
-  showReading(pane, `${product} ${reading}${motionLabel}\n${range.toFixed(2)} km slant · ${ray.azimuth.toFixed(2)}° az · ${ray.elevation.toFixed(2)}° el\n${feet.toLocaleString()} ft MSL beam center · 4/3 Earth${nyquist}`);
+  return `${product} ${reading}${motionLabel}\n${range.toFixed(2)} km slant · ${ray.azimuth.toFixed(2)}° az · ${ray.elevation.toFixed(2)}° el\n${feet.toLocaleString()} ft MSL beam center · 4/3 Earth${nyquist}`;
 }
 
 el('open-sites').onclick = () => { el('site-search').value = ''; siteResults(); el('sites').showModal(); };
@@ -564,6 +577,7 @@ el('duration').onchange = event => {
 el('speed').onchange = event => save('speed', Number(event.target.value));
 el('measure').onclick = () => {
   if (measuring) return resetMeasure();
+  if (centerSampling) toggleCenterSampling(false);
   measuring = true;
   el('measure').setAttribute('aria-pressed', 'true');
   showReading(a, 'Tap a start point.');
@@ -581,6 +595,7 @@ const models = createModelViewer({
   paint: (slot, frame, tile) => {
     const pane = paneFor(slot);
     if (pane) displayModel(pane, frame, tile);
+    scheduleCenterSample();
   },
   compare: mode => {
     updateSplit(Boolean(mode));
@@ -599,6 +614,46 @@ const models = createModelViewer({
     if (pane) emptyReading(pane);
   },
 });
+
+function bindCenterSampler(pane) {
+  for (const event of ['move','resize','style.load']) pane.map.on(event, scheduleCenterSample);
+}
+
+function scheduleCenterSample() {
+  if (!centerSampling || sampleRAF !== null) return;
+  sampleRAF = requestAnimationFrame(() => {
+    sampleRAF = null;
+    if (!centerSampling) return;
+    for (const [slot, pane] of [['a',a],['b',b]]) {
+      el('center-sample-' + slot).hidden = !pane;
+      if (!pane) continue;
+      const canvas = pane.map.getCanvas();
+      if (!canvas.clientWidth || !canvas.clientHeight) continue;
+      const target = pane.map.unproject([canvas.clientWidth/2, canvas.clientHeight/2]).toArray();
+      const message = modelMode ? models.sample(slot,target,true) : radarSampleText(pane,target,true);
+      const output = el('center-value-' + slot);
+      if (output.textContent !== message) output.textContent = message;
+    }
+  });
+}
+
+function toggleCenterSampling(enabled) {
+  if (enabled && measuring) resetMeasure();
+  centerSampling = enabled;
+  save('center-sampling',enabled);
+  document.body.classList.toggle('center-sampling',enabled);
+  el('sample-center').setAttribute('aria-pressed',String(enabled));
+  el('sample-center').title = enabled ? 'Hide center sampling' : 'Show center sampling';
+  for (const slot of ['a','b']) {
+    el('center-sample-' + slot).hidden = !enabled || !paneFor(slot);
+    el('center-value-' + slot).textContent = '—';
+    const pane = paneFor(slot);
+    if (pane) emptyReading(pane);
+  }
+  if (enabled) scheduleCenterSample();
+  else if (sampleRAF !== null) { cancelAnimationFrame(sampleRAF); sampleRAF = null; }
+}
+el('sample-center').onclick = () => toggleCenterSampling(!centerSampling);
 
 function switchMode(useModels) {
   modelMode = useModels;
@@ -627,6 +682,7 @@ function switchMode(useModels) {
     if (selected) chooseSite(selected);
     else void refreshRadar();
   }
+  scheduleCenterSample();
 }
 
 el('mode').onclick = () => switchMode(!modelMode);
@@ -646,6 +702,7 @@ for (const id of ['model-settings','display-tools']) el(id).addEventListener('to
 if (read('mode', 'models') === 'models') switchMode(true);
 else el('nav-radar').setAttribute('aria-current','page');
 if (read('gps-enabled', false)) toggleGPS(true);
+if (read('center-sampling', false)) toggleCenterSampling(true);
 
 const catalog = fetchStations().then(items => {
   stations = items;

@@ -17,6 +17,7 @@
     <button id="mode" type="button" hidden>Models</button>
     <button id="open-sites" type="button" aria-haspopup="dialog">U.S. mosaic</button>
     <button id="theme" type="button" title="Switch map theme" aria-label="Switch map theme"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+    <button id="sample-center" type="button" title="Toggle center sampling" aria-label="Toggle center sampling" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v6m0 8v6M2 12h6m8 0h6"/><circle cx="12" cy="12" r="1"/></svg></button>
     <button id="gps" type="button" title="Show my location" aria-label="Show my location" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg></button>
   </header>
   <div id="model-label-a" class="model-label forecast-heading" hidden></div>
@@ -26,6 +27,10 @@
       <div class="pane-controls" id="controls-a" hidden>
         <label><span class="sr-only">Primary radar product</span><select id="product-a"></select></label>
         <label><span class="sr-only">Primary elevation sweep</span><select id="tilt-a"></select></label>
+      </div>
+      <div id="center-sample-a" class="center-sample" hidden>
+        <svg viewBox="0 0 36 36" class="sample-reticle" aria-hidden="true"><g fill="none" stroke-linecap="round"><g stroke="#101923" stroke-width="4"><circle cx="18" cy="18" r="9"/><path d="M18 2v11m0 10v11M2 18h11m10 0h11"/></g><g stroke="#fff" stroke-width="1.5"><circle cx="18" cy="18" r="9"/><path d="M18 2v11m0 10v11M2 18h11m10 0h11"/></g><circle cx="18" cy="18" r="1.5" fill="#64d9ff" stroke="#101923" stroke-width=".7"/></g></svg>
+        <output id="center-value-a" class="center-value" aria-live="off">—</output>
       </div>
       <div id="reading-a" class="reading" hidden></div>
       <div id="forecast-status" role="status" aria-live="polite"></div>
@@ -37,6 +42,10 @@
         <label><span class="sr-only">Secondary elevation sweep</span><select id="tilt-b"></select></label>
       </div>
       <div id="model-label-b" class="model-label" hidden></div>
+      <div id="center-sample-b" class="center-sample" hidden>
+        <svg viewBox="0 0 36 36" class="sample-reticle" aria-hidden="true"><g fill="none" stroke-linecap="round"><g stroke="#101923" stroke-width="4"><circle cx="18" cy="18" r="9"/><path d="M18 2v11m0 10v11M2 18h11m10 0h11"/></g><g stroke="#fff" stroke-width="1.5"><circle cx="18" cy="18" r="9"/><path d="M18 2v11m0 10v11M2 18h11m10 0h11"/></g><circle cx="18" cy="18" r="1.5" fill="#64d9ff" stroke="#101923" stroke-width=".7"/></g></svg>
+        <output id="center-value-b" class="center-value" aria-live="off">—</output>
+      </div>
       <div id="reading-b" class="reading" hidden></div>
     </section>
   </main>

@@ -1,7 +1,7 @@
 import { FIELDS, MODEL_PRODUCTS } from './products.js';
 import { MODELS, discoverRuns, iemRun, listForecast } from './source.js';
 import { ForecastCache, forecastKey } from './cache.js';
-import { sampleGrid } from './grid.js';
+import { modelSampleText } from './sample.js';
 
 const $ = id => document.getElementById(id);
 const utc = time => new Date(time).toISOString().slice(5, 16).replace('T', ' ') + 'Z';
@@ -209,6 +209,7 @@ export function createModelViewer(hooks) {
       controls();
       hooks.paint('a', null, null);
       panes.a.displayed = false;
+      panes.a.current = null;
       label('a', `${panes.a.model} · No published forecast hours for this selection`);
       return;
     }
@@ -349,6 +350,8 @@ export function createModelViewer(hooks) {
     $('compare').value = value;
     $('model-b-controls').hidden = value !== 'model';
     ++panes.b.render;
+    panes.b.current = null;
+    panes.b.displayed = false;
     ++panes.b.serial;
     panes.b.controller?.abort();
     hooks.compare(value);
@@ -442,17 +445,15 @@ export function createModelViewer(hooks) {
       hooks.paint('b', null, null);
       hooks.compare('');
     },
+    sample(slot, target, compact = false) {
+      if (slot === 'b' && compare !== 'model') return 'Mosaic · values unavailable';
+      return modelSampleText(panes[slot].current, target, compact);
+    },
     tap(slot, target) {
       if (slot === 'b' && compare !== 'model') return;
       const current = panes[slot].current;
       if (!current) return;
-      const product = MODEL_PRODUCTS[current.productKey];
-      if (!current.result) return hooks.reading(slot, 'IEM imagery · model point values unavailable');
-      const sample = sampleGrid(current.result, target);
-      if (!sample || !Number.isFinite(sample.value)) return hooks.reading(slot, 'No model grid value here');
-      const [lon, lat] = sample.coords;
-      const signedLon = ((lon + 540) % 360) - 180;
-      hooks.reading(slot, `${product.label}: ${sample.value.toFixed(product.digits ?? 1)} ${product.unit}\n${lat.toFixed(3)}°, ${signedLon.toFixed(3)}° · nearest native grid cell`);
+      hooks.reading(slot, modelSampleText(current, target));
     },
   };
 }
