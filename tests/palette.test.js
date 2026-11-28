@@ -24,6 +24,16 @@ test('reflectivity uses distinct green, yellow and red at conventional threshold
  assert.ok(y[0]>220&&y[1]>220&&y[2]<80);
  assert.ok(r[0]>220&&r[1]<100);
 });
+test('dewpoint runs cool at low values and hot at high values, like temperature',()=>{
+ const {table,lo,hi}=colorTable(MODEL_PRODUCTS.dew);
+ const color=v=>Array.from(table.slice((1+Math.round((v-lo)*254/(hi-lo)))*4,(2+Math.round((v-lo)*254/(hi-lo)))*4));
+ const cold=color(0),mild=color(50),hot=color(75);
+ assert.ok(cold[2]>cold[0]&&cold[2]>cold[1]);
+ assert.ok(mild[1]>mild[0]&&mild[1]>mild[2]);
+ assert.ok(hot[0]>220&&hot[1]<100&&hot[2]<100);
+ const [tr,tg,tb]=color(70);
+ assert.ok(tr>220&&tg>100&&tb<80);
+});
 test('model smoothing defaults and explicit overrides',()=>{
  assert.equal(smoothingEnabled('GFS'),true);
  assert.equal(smoothingEnabled('REFS'),true);
