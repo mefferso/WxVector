@@ -72,6 +72,7 @@
       <div class="obs-row"><strong>Live surface observations</strong><button id="obs-refresh" type="button" aria-label="Refresh observations">↻</button></div>
       <div class="obs-row"><select id="obs-field" aria-label="Observation product"><option value="plot">Station plots</option><option value="temp">Temperature (°F)</option><option value="dew">Dewpoint (°F)</option><option value="wind">Wind speed (kt)</option><option value="gust">Wind gust (kt)</option><option value="slp">MSLP (hPa)</option></select><select id="obs-density" aria-label="Station density"><option value="sparse">Sparse</option><option value="normal">Normal</option><option value="dense">Dense</option></select></div>
       <div class="obs-row"><select id="obs-region" aria-label="Observation coverage"><option value="local">LA–MS–AL</option><option value="gulf">Gulf Coast</option><option value="se">Southeast</option></select><select id="obs-network" aria-label="Station network"><option value="all">All public stations</option><option value="metar">ASOS (network 1)</option></select></div>
+      <div class="obs-row"><label><input id="raob-enabled" type="checkbox"> Upper-air sounding sites</label></div><div id="raob-status"></div>
       <div id="obs-status" role="status"></div>
     </section>
     <section id="model-panel" aria-label="Model forecast controls" hidden>
@@ -136,6 +137,16 @@
     <button id="nav-obs" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h13a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h7"/></svg>Obs</button>
     <button id="nav-more" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
   </nav>
+  <dialog id="sounding-dialog" aria-labelledby="sounding-title">
+    <div class="dialog-heading"><strong id="sounding-title">Sounding</strong><button id="sounding-close" type="button">Close</button></div>
+    <select id="sounding-time" aria-label="Sounding launch time"></select>
+    <p id="sounding-status" role="status"></p>
+    <div class="sounding-tools"><button id="sounding-skew" aria-pressed="true">Skew-T</button><button id="sounding-hodo" aria-pressed="false">Hodograph</button><button id="sounding-zoom-out" aria-label="Zoom out">−</button><button id="sounding-zoom-in" aria-label="Zoom in">+</button></div>
+    <div class="sounding-tools"><label><input id="parcel-SB" type="checkbox" checked>SB</label><label><input id="parcel-ML" type="checkbox" checked>ML</label><label><input id="parcel-MU" type="checkbox" checked>MU</label></div>
+    <div class="sounding-scroll"><div id="sounding-chart"></div></div>
+    <p class="credential-note">Provisional calculated diagnostics; not operationally validated. Traces use published levels; parcels use liquid-water pseudoadiabatic virtual-temperature integration. Lowest valid thermodynamic level is used as SB.</p>
+    <div id="sounding-indices"></div>
+  </dialog>
   <dialog id="obs-station-dialog" aria-labelledby="obs-station-name">
     <div class="dialog-heading"><strong id="obs-station-name">Surface station</strong><button id="obs-station-close" type="button">Close</button></div>
     <div id="obs-station-values"></div>

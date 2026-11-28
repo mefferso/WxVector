@@ -1,0 +1,70 @@
+import {CATALOG,cycles,getJSON,getRaob,parseCatalog} from './source.js';
+import {renderSounding} from './chart.js';
+import {indices} from './physics.js';
+const empty={type:'FeatureCollection',features:[]};
+export function createSoundings({panes,read,save}){
+ const el=id=>document.getElementById(id),dialog=el('sounding-dialog'),host=el('sounding-chart'),table=el('sounding-indices');
+ let visible=read('raob-enabled',false)===true,active=false,catalog=null,catalogTask=null,request=null,serial=0,selectedStation=null,profile=null,tab='skew',zoom=1;
+ let selected=new Set(['SB','ML','MU']);const bound=new WeakSet(),cache=new Map();
+ function draw(){
+  for(const pane of panes()){
+   const m=pane.map;
+   if(!bound.has(pane)){bound.add(pane);m.on('style.load',draw);}
+   if(!m.getSource('raob-sites')&&m.isStyleLoaded()){
+    m.addSource('raob-sites',{type:'geojson',data:empty,attribution:'Upper air: Iowa Environmental Mesonet'});
+    m.addLayer({id:'raob-sites',type:'circle',source:'raob-sites',paint:{'circle-radius':7,'circle-color':'#aa7dff','circle-stroke-width':2,'circle-stroke-color':'#fff'}});
+   }
+   m.getSource('raob-sites')?.setData(visible&&active?catalog||empty:empty);
+  }
+ }
+ async function loadCatalog(){
+  if(catalog||catalogTask||!active||!visible)return;
+  const c=new AbortController();catalogTask=c;const timer=setTimeout(()=>c.abort(),15000);
+  try{const r=await getJSON(CATALOG,c.signal);catalog=parseCatalog(r.data);el('raob-status').textContent=catalog.features.length+' US upper-air sites · '+Math.round(r.bytes/1024)+' KiB catalog';}
+  catch{el('raob-status').textContent='RAOB station catalog unavailable';}
+  finally{clearTimeout(timer);if(catalogTask===c)catalogTask=null;draw();}
+ }
+ function sync(){draw();void loadCatalog();}
+ function cancel(){serial++;request?.abort();request=null;}
+ function display(p){
+  profile=p;profile.analysis=indices(p.levels,p.base);el('sounding-status').textContent=p.source+' · '+new Date(p.valid).toISOString().replace('T',' ').slice(0,16)+'Z · '+p.levels.length+' published levels · '+Math.round(p.bytes/1024)+' KiB · age '+Math.max(0,Math.round((Date.now()-p.valid)/60000))+' min';
+  render();
+ }
+ function render(){if(!profile)return;renderSounding(profile,host,table,{tab,selected});host.style.width=zoom*100+'%';}
+ async function load(times){
+  cancel();const n=serial,c=new AbortController();request=c;const timer=setTimeout(()=>c.abort(),25000);
+  profile=null;host.replaceChildren();table.replaceChildren();el('sounding-status').textContent='Checking published launches…';
+  try{
+   for(const t of times){
+    if(n!==serial)return;
+    const key=selectedStation.id+'|'+t;
+    let p=cache.get(key);
+    if(!p){p=await getRaob(selectedStation.id,t,c.signal);if(p){cache.set(key,p);if(cache.size>16)cache.delete(cache.keys().next().value);}}
+    if(n!==serial)return;
+    if(p){el('sounding-time').value=String(t);display({...p,base:selectedStation.elevation??p.levels.find(r=>Number.isFinite(r.z)&&Number.isFinite(r.t))?.z});return;}
+   }
+   el('sounding-status').textContent='No sounding found for requested launch time.';
+  }catch(e){if(n===serial)el('sounding-status').textContent=c.signal.aborted?'Sounding request timed out.':'Sounding unavailable: '+e.message;}
+  finally{clearTimeout(timer);if(n===serial)request=null;}
+ }
+ function open(station){
+  selectedStation=station;zoom=1;tab='skew';el('sounding-title').textContent=station.id+' · '+station.name;
+  const times=cycles();el('sounding-time').hidden=false;el('sounding-time').replaceChildren(...times.map(t=>new Option(new Date(t).toISOString().slice(5,16).replace('T',' ')+'Z',t)));
+  if(!dialog.open)dialog.showModal();void load(times.slice(0,3));
+ }
+ el('raob-enabled').checked=visible;el('raob-enabled').onchange=e=>{visible=e.target.checked;save('raob-enabled',visible);if(!visible){catalogTask?.abort();cancel();}sync();};
+ el('sounding-time').onchange=e=>void load([Number(e.target.value)]);
+ el('sounding-close').onclick=()=>dialog.close();dialog.addEventListener('close',cancel);
+ for(const name of ['skew','hodo'])el('sounding-'+name).onclick=()=>{tab=name;for(const k of ['skew','hodo'])el('sounding-'+k).setAttribute('aria-pressed',String(k===tab));render();};
+ for(const key of ['SB','ML','MU'])el('parcel-'+key).onchange=e=>{if(e.target.checked)selected.add(key);else selected.delete(key);render();};
+ el('sounding-zoom-in').onclick=()=>{zoom=Math.min(3,zoom+.25);render();};
+ el('sounding-zoom-out').onclick=()=>{zoom=Math.max(1,zoom-.25);render();};
+ let pinch=null;const pointers=new Map();
+ host.addEventListener('pointerdown',e=>{pointers.set(e.pointerId,[e.clientX,e.clientY]);if(pointers.size===2){const [a,b]=[...pointers.values()];pinch={distance:Math.hypot(a[0]-b[0],a[1]-b[1]),zoom};}});
+ host.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,[e.clientX,e.clientY]);if(pinch&&pointers.size===2){const [a,b]=[...pointers.values()];zoom=Math.max(1,Math.min(3,pinch.zoom*Math.hypot(a[0]-b[0],a[1]-b[1])/pinch.distance));host.style.width=zoom*100+'%';}});
+ for(const event of ['pointerup','pointercancel','pointerleave'])host.addEventListener(event,e=>{pointers.delete(e.pointerId);pinch=null;});
+ return {setActive(v){active=v;sync();},sync,click(pane,point){
+  if(!visible||!active||!pane.map.getLayer('raob-sites'))return false;
+  const f=pane.map.queryRenderedFeatures([[point.x-10,point.y-10],[point.x+10,point.y+10]],{layers:['raob-sites']})[0];if(!f)return false;open(f.properties);return true;
+ }};
+}
