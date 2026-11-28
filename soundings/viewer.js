@@ -10,7 +10,7 @@ export function createSoundings({panes,read,save}){
   for(const pane of panes()){
    const m=pane.map;
    if(!bound.has(pane)){bound.add(pane);m.on('style.load',draw);}
-   if(!m.getSource('raob-sites')&&m.isStyleLoaded()){
+   if(!m.getSource('raob-sites')&&m.getLayer('model-grid')){
     m.addSource('raob-sites',{type:'geojson',data:empty,attribution:'Upper air: Iowa Environmental Mesonet'});
     m.addLayer({id:'raob-sites',type:'circle',source:'raob-sites',paint:{'circle-radius':7,'circle-color':'#aa7dff','circle-stroke-width':2,'circle-stroke-color':'#fff'}});
    }
@@ -65,7 +65,7 @@ export function createSoundings({panes,read,save}){
  for(const event of ['pointerup','pointercancel','pointerleave'])host.addEventListener(event,e=>{pointers.delete(e.pointerId);pinch=null;});
  const modelCache=new Map();
  async function openModel(selection){
-  cancel();const key=[selection.model,selection.init,selection.hour,...selection.target.map(x=>x.toFixed(4))].join('|');
+  cancel();const key=[selection.model,selection.init,selection.hour,...selection.target].join('|');
   profile=null;zoom=1;tab='skew';host.replaceChildren();table.replaceChildren();
   el('sounding-time').hidden=true;el('sounding-title').textContent=(selection.model==='RRFSH'?'RRFS Hourly':selection.model)+' · '+selection.target[1].toFixed(3)+'°, '+selection.target[0].toFixed(3)+'°';
   if(!dialog.open)dialog.showModal();

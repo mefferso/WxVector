@@ -11,6 +11,7 @@ import { createModelViewer } from './models/viewer.js';
 import { setupCredentials } from './obs/credentials-ui.js';
 import { createObservations } from './obs/viewer.js';
 import { createSoundings } from './soundings/viewer.js';
+import { createHazards } from './hazards/viewer.js';
 
 const el = id => document.getElementById(id);
 const emptyReading = pane => { el(`reading-${pane.slot}`).hidden = true; el(`point-sounding-${pane.slot}`).hidden=true; };
@@ -35,7 +36,7 @@ let opacity = Math.min(100, Math.max(0, Number(read('opacity', 75)) || 0)) / 100
 let modelOpacity = Math.min(100,Math.max(0,Number(read('model-opacity',95)) || 0))/100;
 let stations = [];
 let modelMode = false, obsMode = false;
-let observations, soundings;
+let observations, soundings, hazards;
 let lastRadarSite = read('site', '');
 const savedFavorites = read('favorites', []);
 const favorites = new Set(Array.isArray(savedFavorites) ? savedFavorites : []);
@@ -67,7 +68,7 @@ const choices = {
 const handlers = {
   site: id => chooseSite(stations.find(item => item.id === id)),
   showStations: () => !modelMode && !obsMode,
-  observation: (pane,point) => !centerSampling && (soundings?.click(pane,point)||observations?.click(pane,point)),
+  observation: (pane,point) => !centerSampling && (soundings?.click(pane,point)||observations?.click(pane,point)||hazards?.click(pane,point)),
   click: mapClick,
   isMeasuring: () => measuring,
   error: event => {
@@ -388,7 +389,7 @@ function updateSplit(enabled) {
     b.map.remove();
     b = null;
   }
-  requestAnimationFrame(() => { a.map.resize(); b?.map.resize(); observations?.sync(); soundings?.sync(); });
+  requestAnimationFrame(() => { a.map.resize(); b?.map.resize(); observations?.sync(); soundings?.sync(); hazards?.sync(); });
   updateMotion();
   scheduleCenterSample();
 }
@@ -680,6 +681,7 @@ function toggleCenterSampling(enabled) {
 el('sample-center').onclick = () => toggleCenterSampling(!centerSampling);
 
 function switchMode(useModels, useObs=false) {
+  hazards?.close();
   obsMode=useObs;
   modelMode = useModels;
   document.body.classList.toggle('obs-mode',obsMode);
@@ -727,6 +729,7 @@ el('nav-radar').onclick = () => { if (modelMode||obsMode) switchMode(false); };
 el('nav-obs').onclick = () => {if(!obsMode)switchMode(false,true);};
 observations=createObservations({panes:()=>[a,b].filter(Boolean),read,save});
 soundings=createSoundings({panes:()=>[a,b].filter(Boolean),read,save});
+hazards=createHazards({panes:()=>[a,b].filter(Boolean),read,save});
 setupCredentials();
 el('nav-more').onclick = () => {
   const settings = el('model-settings'), tools = el('display-tools');

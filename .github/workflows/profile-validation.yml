@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'models/profile.js'
+      - 'soundings/physics.js'
+      - 'soundings/severe.js'
       - 'scripts/profile-smoke.js'
       - 'scripts/sounding-reference.js'
       - 'scripts/sounding-reference.py'
