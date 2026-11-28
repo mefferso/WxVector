@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chooseLoopFrames,FrameStore,LoopCapacityError,frameBytes} from '../models/loop.js';
+import {chooseLoopFrames,FrameStore,LoopCapacityError,frameBytes,loopBytes,autoWindow} from '../models/loop.js';
 const frame=()=>({values:new Float32Array(4),pixels:new Uint8Array(4),vertices:new Float32Array(2),table:new Uint8Array(4)});
 test('loop selects only published frames with chosen stride',()=>{
  const frames=[0,0.25,0.5,1,2,3].map(hour=>({hour}));
@@ -23,4 +23,17 @@ test('cached frames retain native values and update LRU',()=>{
  f.values[0]=43.2;store.put('a',f);store.put('b',frame());
  assert.equal(store.get('a'),f);store.put('c',frame());
  assert.equal(store.has('a'),true);assert.equal(store.has('b'),false);
+});
+
+test('identical render grids share immutable geometry and count it once',()=>{
+ const a=frame(),b=frame();a.renderGridKey=b.renderGridKey='same';
+ const store=new FrameStore(loopBytes(a,2));store.pin('a');store.put('a',a);store.pin('b');store.put('b',b);
+ assert.equal(a.vertices,b.vertices);assert.equal(store.bytes,loopBytes(a,2));
+ const c=frame();c.renderGridKey='different';store.pin('c');assert.throws(()=>store.put('c',c),LoopCapacityError);
+});
+test('automatic preload stays near selected time and obeys limits',()=>{
+ const frames=[0,1,2,3,4,5,6,7,8].map(hour=>({hour}));
+ assert.deepEqual(autoWindow(frames,4,6,5).map(f=>f.hour),[4,5,3,6,2]);
+ assert.deepEqual(autoWindow(frames,4,0,5),[]);
+ assert.equal(autoWindow(frames,0,6,10).length,4);
 });

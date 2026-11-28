@@ -2,12 +2,13 @@ import { FrameStore, LOOP_BUDGET } from './loop.js';
 export const forecastKey = (frame, product) => `${frame.url}:${frame.hour}:${product}`;
 
 export class ForecastCache {
-  constructor(region = 'se') {
+  constructor(region = 'se', diskEnabled = true) {
     this.region = region;
     this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
     this.store = new FrameStore(LOOP_BUDGET);
     this.pending = new Map();
     this.serial = 0;
+    this.setDisk(diskEnabled);
     this.worker.onmessage = ({ data: { id, result, error } }) => {
       const job = [...this.pending.values()].find(item => item.id === id);
       if (!job) return;
@@ -39,6 +40,7 @@ export class ForecastCache {
     return promise;
   }
 
+  setDisk(enabled){this.worker.postMessage({diskEnabled:Boolean(enabled)});}
   has(frame,product){return this.store.has(forecastKey(frame,product));}
   async retain(frame,product,init){
     const key=forecastKey(frame,product);

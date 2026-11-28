@@ -73,6 +73,7 @@
       <div class="model-timeline-range"><span id="model-start">—</span><output id="model-lead">—</output><span id="model-end">—</span><button id="model-loop" type="button" disabled title="Preload a forecast loop">Fcst loop</button></div>
       <div class="playback model-playback">
         <label class="scrubber model-scrubber"><span class="sr-only">Forecast hour</span><input id="model-frame" type="range" min="0" max="0" value="0"></label>
+        <div id="model-cache-track" role="img" aria-label="Cached forecast hours" title="Cyan: forecast frame decoded in memory"></div>
         <button id="model-back" type="button" aria-label="Previous forecast hour">‹</button>
         <button id="model-play" type="button" aria-label="Play forecast">▶</button>
         <button id="model-forward" type="button" aria-label="Next forecast hour">›</button>
@@ -93,6 +94,9 @@
         <label><span class="sr-only">Comparison model run</span><select id="run-b"></select></label>
       </div>
       <div class="model-controls"><label>Model coverage <select id="model-region"><option value="se">Southeast (fast)</option><option value="full">Full domain</option></select></label></div>
+      <div class="model-controls"><label>Auto preload <select id="auto-cache-hours"><option value="0">Off (adjacent only)</option><option value="6">6-hour window</option><option value="12">12-hour window</option><option value="24">24-hour window</option></select></label></div>
+      <div class="model-controls"><label><input id="favorite-cache" type="checkbox"> Preload quick products at selected time</label></div>
+      <div class="model-controls"><label><input id="disk-cache" type="checkbox"> Reuse downloaded fields after reopening</label></div>
       <div class="model-controls"><label class="model-speed">Playback speed <select id="model-speed"><option value="840">0.5×</option><option value="420">1×</option><option value="210">2×</option></select></label></div>
       </details>
     </section>

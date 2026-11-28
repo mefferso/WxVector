@@ -1,5 +1,7 @@
 import { decodeModel, fieldPlan, parseIndex, rangeHeader } from './grib.js';
 import { request } from './source.js';
+import { readRange, writeRange } from './disk.js';
+let diskEnabled=true;
 
 const indexes = new Map();
 const controllers = new Map();
@@ -11,7 +13,12 @@ async function cachedRange(url, range, signal) {
   if (ranges.has(key)) {
     const hit = ranges.get(key); ranges.delete(key); ranges.set(key, hit); return hit;
   }
-  const data = await request(url, {signal, headers:{Range:range}});
+  let data=diskEnabled?await readRange(key):null;
+  if(signal.aborted)throw new DOMException('Canceled','AbortError');
+  if(!data){
+    data=await request(url, {signal, headers:{Range:range}});
+    if(diskEnabled&&!signal.aborted)writeRange(key,data);
+  }
   if (signal.aborted) throw new DOMException('Canceled','AbortError');
   if (!ranges.has(key) && data.byteLength <= rangeLimit) {
     ranges.set(key,data); rangeBytes += data.byteLength;
@@ -30,6 +37,7 @@ async function indexFor(url, signal) {
 }
 
 self.onmessage = async ({ data }) => {
+  if(typeof data.diskEnabled==='boolean'){diskEnabled=data.diskEnabled;return;}
   const { id, url, product, init, hour, cancel, region } = data;
   if (cancel) {
     controllers.get(id)?.abort();

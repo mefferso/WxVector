@@ -214,3 +214,8 @@ body.center-sampling .reading { display:none; }
 .loop-fields select { min-width:135px; }
 #loop-load { width:100%; }
 .loop-note { color:var(--secondary); }
+
+#model-cache-track { grid-column:1/-1; display:flex; gap:1px; height:3px; min-height:3px; margin:-2px 2px 1px; border-radius:2px; overflow:hidden; background:#283b4c; }
+#model-cache-track span { flex:1; min-width:0; background:transparent; }
+#model-cache-track span.cached { background:#64d9ff; }
+#model-cache-track span.pending { background:#a0aebc; }

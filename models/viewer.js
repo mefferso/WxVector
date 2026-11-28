@@ -2,7 +2,7 @@ import { FIELDS, MODEL_PRODUCTS, paletteLegend, smoothingEnabled } from './produ
 import { MODELS, discoverRuns, iemRun, listForecast } from './source.js';
 import { ForecastCache, forecastKey } from './cache.js';
 import { modelSampleText } from './sample.js';
-import { chooseLoopFrames, frameBytes, LOOP_BUDGET } from './loop.js';
+import { chooseLoopFrames, frameBytes, loopBytes, autoWindow, LOOP_BUDGET } from './loop.js';
 
 const $ = id => document.getElementById(id);
 const utc = time => new Date(time).toISOString().slice(5, 16).replace('T', ' ') + 'Z';
@@ -24,6 +24,12 @@ export function createModelViewer(hooks) {
   let sliderIndex = 0;
   let scrubTimer, selectionSerial = 0;
   let loop = null, loopNotice = '', legendSignature = '';
+  let autoHours=Number(hooks.read('auto-cache-hours',12));
+  if(![0,6,12,24].includes(autoHours))autoHours=12;
+  let favoriteCache=hooks.read('favorite-cache',true)!==false;
+  let diskEnabled=hooks.read('disk-cache',true)!==false;
+  let trackSignature='', prefetchFailures=new Map();
+  const quickDefaults={HRRR:['ref','mlcape','srh1','uh','qpf'],RRFS:['ref','qpf','temp','dew','wind'],REFS:['pRef','pCape','pUh','pQpf'],GFS:['ref','cape','srh3','qpf','temp']};
   const panes = Object.fromEntries(['a', 'b'].map(slot => {
     const saved = hooks.read(`model-${slot}`, {});
     const model = Object.hasOwn(MODELS, saved?.model) ? saved.model : 'HRRR';
@@ -63,8 +69,7 @@ export function createModelViewer(hooks) {
   function quickFields() {
     const state = panes.a;
     const aliases = {ref:'REF',iemRef:'REF 15m',iemType:'PType',mlcape:'MLCAPE',cape:'CAPE',srh1:'SRH',srh3:'SRH 3km',uh:'UH',qpf:'QPF',temp:'TEMP',dew:'DEW',wind:'WIND',slp:'MSLP',pRef:'P REF',pCape:'P CAPE',pUh:'P UH',pQpf:'P QPF'};
-    const defaults = {HRRR:['ref','mlcape','srh1','uh','qpf'],RRFS:['ref','qpf','temp','dew','wind'],REFS:['pRef','pCape','pUh','pQpf'],GFS:['ref','cape','srh3','qpf','temp']};
-    const keys = [...defaults[state.model]];
+    const keys = [...quickDefaults[state.model]];
     if (!keys.includes(state.product)) keys.push(state.product);
     const buttons = keys.map(key => {
       const button = document.createElement('button');
@@ -100,6 +105,18 @@ export function createModelViewer(hooks) {
 
   const timeline = () => loop?.phase === 'ready' ? loop.frames : panes.a.frames;
 
+  function updateCacheTrack(){
+    const frames=timeline(), state=panes.a, track=$('model-cache-track');
+    const marks=frames.map(frame=>cache?.has(frame,state.product)?'1':cache?.pending.has(forecastKey(frame,state.product))?'2':'0');
+    const signature=marks.join('');
+    if(signature===trackSignature)return;
+    trackSignature=signature;
+    const children=marks.map(mark=>{const span=document.createElement('span');span.className=mark==='1'?'cached':mark==='2'?'pending':'';return span;});
+    track.replaceChildren(...children);
+    const count=marks.filter(x=>x==='1').length;
+    track.setAttribute('aria-label',count+' of '+frames.length+' forecast frames cached in memory');
+    track.title=count+' of '+frames.length+' forecast frames cached · cyan ready, gray loading';
+  }
   function controls() {
     const frames = timeline();
     const loading = loop?.phase === 'loading';
@@ -119,6 +136,7 @@ export function createModelViewer(hooks) {
     $('model-back').disabled = loading || sliderIndex <= 0 || !frames.length;
     $('model-forward').disabled = loading || sliderIndex >= frames.length - 1;
     updateLoopButton();
+    updateCacheTrack();
   }
 
   function updateSmoothing() {
@@ -207,6 +225,7 @@ export function createModelViewer(hooks) {
       const interval = result?.interval?.replace(/ fcst$/, '');
       state.displayed = true;
       updateLoopButton();
+      updateCacheTrack();
       label(state.slot, forecastTimeLines(state.model, product.label, init, frame.valid).join('\n'));
       if (interval) $(`model-label-${state.slot}`).title = interval;
       else $(`model-label-${state.slot}`).removeAttribute('title');
@@ -226,14 +245,34 @@ export function createModelViewer(hooks) {
   }
 
   async function prefetch(index, serial) {
-    const state = panes.a, productKey = state.product, run = state.run;
-    if (MODEL_PRODUCTS[productKey].iem || !enabled || loop) return;
-    // Bounded, nearest-first prefetch; stop when the user changes selection.
-    const offsets = playing ? [1,2,-1,3] : [1,-1,2,-2];
-    for (const offset of offsets) {
-      if (!enabled || serial !== selectionSerial || state.product !== productKey || state.run !== run) return;
-      const frame = state.frames[index + offset];
-      if (frame) await cache.load(frame, productKey, run).catch(() => {});
+    const state=panes.a, product=state.product, run=state.run, model=state.model;
+    const current=state.current;
+    if(MODEL_PRODUCTS[product].iem||!enabled||loop||!current?.result||current.productKey!==product||current.init!==run||current.model!==model)return;
+    const valid=()=>enabled&&!document.hidden&&!loop&&serial===selectionSerial&&state.product===product&&state.run===run&&state.model===model;
+    const perFrame=frameBytes(current.result);
+    // Reserve room for comparison/foreground and quick fields. Max 24 native frames.
+    const limit=Math.min(24,Math.max(1,Math.floor(LOOP_BUDGET*0.65/perFrame)));
+    const window=autoHours?autoWindow(state.frames,index,autoHours,limit):
+      [0,1,-1,2,-2].map(offset=>state.frames[index+offset]).filter(Boolean).slice(0,limit);
+    const chosen=state.frames[index];
+    const neighbors=window.filter(frame=>frame!==chosen);
+    const favoriteLimit=Math.min(4,Math.max(0,Math.floor(LOOP_BUDGET*0.25/perFrame)));
+    const favorites=favoriteCache&&!playing&&compare!=='model'?quickDefaults[model].filter(key=>key!==product&&FIELDS[model].includes(key)&&!MODEL_PRODUCTS[key].iem&&(!(MODEL_PRODUCTS[key].accumulation||MODEL_PRODUCTS[key].interval)||chosen?.hour>0)).slice(0,favoriteLimit):[];
+    const jobs=[...neighbors.slice(0,2).map(frame=>[frame,product]),...favorites.map(key=>[chosen,key]),...neighbors.slice(2).map(frame=>[frame,product])];
+    for(const [frame,key] of jobs){
+      if(!valid())return;
+      const id=forecastKey(frame,key);
+      if(cache.has(frame,key)||Date.now()-(prefetchFailures.get(id)||0)<180000)continue;
+      try{
+        const pending=cache.load(frame,key,run);
+        updateCacheTrack();
+        await pending;
+      }catch(error){
+        if(error.name!=='AbortError'){
+          if(prefetchFailures.size>=128)prefetchFailures.delete(prefetchFailures.keys().next().value);
+          prefetchFailures.set(id,Date.now());
+        }
+      }finally{updateCacheTrack();}
     }
   }
 
@@ -301,6 +340,7 @@ export function createModelViewer(hooks) {
       applyProductFrames(state);
       if (unchanged) {
         refreshRunOptions(state);
+        if(state.slot==='a') controls();
         return;
       }
       refreshRunOptions(state);
@@ -386,7 +426,7 @@ export function createModelViewer(hooks) {
   function estimateLoop(){
     const selected=requestedLoop();
     const frame=panes.a.current?.result;
-    const estimate=frame ? frameBytes(frame)*selected.length : 0;
+    const estimate=frame ? loopBytes(frame,selected.length) : 0;
     const over=estimate>LOOP_BUDGET;
     $('loop-estimate').textContent=selected.length<2?'Choose at least two published frames.':
       selected.length+' frames · about '+Math.ceil(estimate/1048576)+' MiB decoded memory'+(over?' (choose a shorter range or wider spacing; limit 96 MiB)':' (96 MiB limit)');
@@ -406,7 +446,7 @@ export function createModelViewer(hooks) {
     if(last<0)last=state.frames.length-1;
     $('loop-end').value=last;
     $('loop-stride').value='1';
-    while(requestedLoop().length>2&&frameBytes(state.current.result)*requestedLoop().length>LOOP_BUDGET){
+    while(requestedLoop().length>2&&loopBytes(state.current.result,requestedLoop().length)>LOOP_BUDGET){
       $('loop-end').value=Number($('loop-end').value)-1;
     }
     $('loop-context').textContent=state.model+' · '+MODEL_PRODUCTS[state.product].label+' · '+utc(state.run);
@@ -417,7 +457,7 @@ export function createModelViewer(hooks) {
   async function preloadLoop(){
     if(!canLoop())return;
     const selected=requestedLoop();
-    if(selected.length<2||frameBytes(panes.a.current.result)*selected.length>LOOP_BUDGET)return;
+    if(selected.length<2||loopBytes(panes.a.current.result,selected.length)>LOOP_BUDGET)return;
     $('forecast-loop-dialog').close();
     pause();
     loopNotice='';
@@ -442,6 +482,7 @@ export function createModelViewer(hooks) {
       }
       task.done=task.frames.length;
       updateLoopButton();
+      updateCacheTrack();
     }
     if(loop!==task||!enabled)return;
     if(task.frames.length<2){
@@ -530,9 +571,29 @@ export function createModelViewer(hooks) {
       const frame = panes.a.frames[sliderIndex];
       if (!silent || panes.a.current?.frame?.valid !== frame?.valid || panes.a.current?.init !== panes.a.run ||
           compare === 'model' && (panes.b.current?.frame?.valid !== frame?.valid || panes.b.current?.init !== panes.b.run)) await selectFrame(sliderIndex);
+      else void prefetch(sliderIndex,selectionSerial);
     }
   }
 
+  function restartPrefetch(){
+    ++selectionSerial;
+    if(enabled&&!loop&&!playing&&panes.a.current?.result){
+      const chosen=panes.a.frames[sliderIndex];
+      const keep=chosen?[forecastKey(chosen,panes.a.product)]:[];
+      if(compare==='model'){
+        const other=panes.b.frames.find(f=>f.valid===chosen?.valid);
+        if(other)keep.push(forecastKey(other,panes.b.product));
+      }
+      cache.cancelExcept(keep);
+      void prefetch(sliderIndex,selectionSerial);
+    }
+  }
+  $('auto-cache-hours').value=String(autoHours);
+  $('auto-cache-hours').onchange=e=>{autoHours=Number(e.target.value);hooks.save('auto-cache-hours',autoHours);restartPrefetch();};
+  $('favorite-cache').checked=favoriteCache;
+  $('favorite-cache').onchange=e=>{favoriteCache=e.target.checked;hooks.save('favorite-cache',favoriteCache);restartPrefetch();};
+  $('disk-cache').checked=diskEnabled;
+  $('disk-cache').onchange=e=>{diskEnabled=e.target.checked;hooks.save('disk-cache',diskEnabled);cache?.setDisk(diskEnabled);};
   $('model-region').value = region;
   $('model-region').onchange = e => {
     pause(); exitLoop();
@@ -570,14 +631,14 @@ export function createModelViewer(hooks) {
   };
   setInterval(() => { if (!document.hidden && !playing) void refresh(true); }, 4 * 60_000);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pause();
+    if (document.hidden) { pause(); ++selectionSerial; }
     else if (enabled) void refresh(true);
   });
 
   return {
     async open() {
       enabled = true;
-      cache ||= new ForecastCache(region);
+      cache ||= new ForecastCache(region,diskEnabled);
       $('model-panel').hidden = false;
       controls();
       if (compare === 'model') {
@@ -605,7 +666,7 @@ export function createModelViewer(hooks) {
         pane.displayed = false;
         label(pane.slot, '');
       }
-      legendSignature='';
+      legendSignature=''; trackSignature='';
       $('model-panel').hidden = true;
       hooks.paint('a', null, null);
       hooks.paint('b', null, null);

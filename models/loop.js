@@ -9,6 +9,18 @@ export function chooseLoopFrames(frames,start,end,stride=1){
 export function frameBytes(frame){
   return frame.values.byteLength+frame.pixels.byteLength+frame.vertices.byteLength+frame.table.byteLength;
 }
+export function loopBytes(frame,count){
+  return frame.vertices.byteLength+(frameBytes(frame)-frame.vertices.byteLength)*count;
+}
+// Nearest-first window around the selected valid time; never invent hours.
+export function autoWindow(frames,index,hours,limit){
+  const current=frames[index];
+  if(!current||hours<=0||limit<1)return [];
+  return frames.map((frame,i)=>({frame,i,d:Math.abs(frame.hour-current.hour)}))
+    .filter(x=>x.d<=hours/2)
+    .sort((a,b)=>a.d-b.d||b.i-a.i)
+    .slice(0,limit).map(x=>x.frame);
+}
 export class FrameStore {
   constructor(maxBytes=LOOP_BUDGET){this.maxBytes=maxBytes;this.entries=new Map();this.pins=new Set();this.bytes=0;}
   has(key){return this.entries.has(key);}
@@ -22,21 +34,36 @@ export class FrameStore {
   unpin(key){this.pins.delete(key);}
   release(){this.pins.clear();}
   clear(){this.release();this.entries.clear();this.bytes=0;}
+  // Geometry is immutable and shared by identical projection/window keys.
+  recalculate(){
+    let bytes=0;
+    const seen=new Set();
+    for(const {result} of this.entries.values()){
+      bytes+=result.values.byteLength+result.pixels.byteLength+result.table.byteLength;
+      if(!seen.has(result.vertices)){seen.add(result.vertices);bytes+=result.vertices.byteLength;}
+    }
+    this.bytes=bytes;
+  }
+  remove(key){this.entries.delete(key);this.recalculate();}
   put(key,result){
-    const bytes=frameBytes(result);
-    const previous=this.entries.get(key);
-    const pinnedBytes=[...this.entries].reduce((sum,[k,e])=>sum+(k!==key&&this.pins.has(k)?e.bytes:0),0);
-    if(bytes+pinnedBytes>this.maxBytes){
+    const existing=[...this.entries.values()].find(e=>result.renderGridKey!=null&&e.result.renderGridKey===result.renderGridKey&&e.result.vertices.length===result.vertices.length);
+    if(existing)result.vertices=existing.result.vertices;
+    const pinned=[...this.entries].filter(([k])=>k!==key&&this.pins.has(k)).map(([,e])=>e.result);
+    const combined=[...pinned,result];
+    const geom=new Set(combined.map(r=>r.vertices));
+    const minimum=combined.reduce((sum,r)=>sum+frameBytes(r)-r.vertices.byteLength,0)+[...geom].reduce((sum,a)=>sum+a.byteLength,0);
+    if(minimum>this.maxBytes){
       if(this.pins.has(key))throw new LoopCapacityError();
       return false;
     }
-    if(previous){this.entries.delete(key);this.bytes-=previous.bytes;}
-    for(const [k,e] of this.entries){
-      if(this.bytes+bytes<=this.maxBytes)break;
-      if(this.pins.has(k))continue;
-      this.entries.delete(k);this.bytes-=e.bytes;
+    this.entries.delete(key);
+    this.entries.set(key,{result});
+    this.recalculate();
+    for(const [k] of this.entries){
+      if(this.bytes<=this.maxBytes)break;
+      if(k===key||this.pins.has(k))continue;
+      this.remove(k);
     }
-    this.entries.set(key,{result,bytes});this.bytes+=bytes;
     return true;
   }
 }
