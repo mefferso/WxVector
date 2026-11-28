@@ -2,6 +2,7 @@ import { FIELDS, MODEL_PRODUCTS, paletteLegend, smoothingEnabled } from './produ
 import { MODELS, discoverRuns, iemRun, listForecast } from './source.js';
 import { ForecastCache, forecastKey } from './cache.js';
 import { modelSampleText } from './sample.js';
+import { chooseLoopFrames, frameBytes, LOOP_BUDGET } from './loop.js';
 
 const $ = id => document.getElementById(id);
 const utc = time => new Date(time).toISOString().slice(5, 16).replace('T', ' ') + 'Z';
@@ -22,6 +23,7 @@ export function createModelViewer(hooks) {
   let timer;
   let sliderIndex = 0;
   let scrubTimer, selectionSerial = 0;
+  let loop = null, loopNotice = '', legendSignature = '';
   const panes = Object.fromEntries(['a', 'b'].map(slot => {
     const saved = hooks.read(`model-${slot}`, {});
     const model = Object.hasOwn(MODELS, saved?.model) ? saved.model : 'HRRR';
@@ -96,13 +98,16 @@ export function createModelViewer(hooks) {
     if (state.slot === 'a' && valid != null) sliderIndex = Math.max(0, state.frames.indexOf(nearest(state.frames, valid, frame => frame.valid)));
   }
 
+  const timeline = () => loop?.phase === 'ready' ? loop.frames : panes.a.frames;
+
   function controls() {
-    const { frames } = panes.a;
+    const frames = timeline();
+    const loading = loop?.phase === 'loading';
     const slider = $('model-frame');
     slider.value = sliderIndex;
     slider.max = Math.max(0, frames.length - 1);
     slider.value = sliderIndex;
-    slider.disabled = frames.length < 2;
+    slider.disabled = loading || frames.length < 2;
     const frame = frames[sliderIndex];
     const text = frame ? lead(frame.hour) : '—';
     $('model-lead').textContent = text;
@@ -110,9 +115,10 @@ export function createModelViewer(hooks) {
     $('model-end').textContent = frames.length ? lead(frames.at(-1).hour) : '—';
     $('model-settings-title').textContent = 'Model settings · ' + panes.a.model + (panes.a.run == null ? '' : ' · ' + utc(panes.a.run));
     slider.setAttribute('aria-valuetext', frame ? `${text} valid ${utc(frame.valid)}` : 'No forecasts available');
-    $('model-play').disabled = frames.length < 2;
-    $('model-back').disabled = sliderIndex <= 0 || !frames.length;
-    $('model-forward').disabled = sliderIndex >= frames.length - 1;
+    $('model-play').disabled = loading || frames.length < 2;
+    $('model-back').disabled = loading || sliderIndex <= 0 || !frames.length;
+    $('model-forward').disabled = loading || sliderIndex >= frames.length - 1;
+    updateLoopButton();
   }
 
   function updateSmoothing() {
@@ -136,6 +142,9 @@ export function createModelViewer(hooks) {
   };
 
   function legend() {
+    const signature = [compare,...(compare==='model'?[panes.a,panes.b]:[panes.a]).map(state=>[state.current?.model??state.model,state.current?.productKey??state.product].join(':'))].join('|');
+    if(signature===legendSignature)return;
+    legendSignature=signature;
     updateSmoothing();
     const body = $('model-legend-body');
     body.replaceChildren();
@@ -197,6 +206,7 @@ export function createModelViewer(hooks) {
       legend();
       const interval = result?.interval?.replace(/ fcst$/, '');
       state.displayed = true;
+      updateLoopButton();
       label(state.slot, forecastTimeLines(state.model, product.label, init, frame.valid).join('\n'));
       if (interval) $(`model-label-${state.slot}`).title = interval;
       else $(`model-label-${state.slot}`).removeAttribute('title');
@@ -208,6 +218,7 @@ export function createModelViewer(hooks) {
       hooks.paint(state.slot, null, null);
       state.displayed = false;
       state.current = null;
+      updateLoopButton();
       legend();
       label(state.slot, `${state.model} · ${lead(frame.hour)} unavailable\n${error.message}`);
       if (state.slot === 'a') summary(error.message, true);
@@ -216,7 +227,7 @@ export function createModelViewer(hooks) {
 
   async function prefetch(index, serial) {
     const state = panes.a, productKey = state.product, run = state.run;
-    if (MODEL_PRODUCTS[productKey].iem || !enabled) return;
+    if (MODEL_PRODUCTS[productKey].iem || !enabled || loop) return;
     // Bounded, nearest-first prefetch; stop when the user changes selection.
     const offsets = playing ? [1,2,-1,3] : [1,-1,2,-2];
     for (const offset of offsets) {
@@ -228,7 +239,8 @@ export function createModelViewer(hooks) {
 
   async function selectFrame(index) {
     const serial = ++selectionSerial;
-    const { frames } = panes.a;
+    const frames = timeline();
+    if (loop?.phase==='loading') return;
     if (!frames.length) {
       controls();
       hooks.paint('a', null, null);
@@ -257,7 +269,7 @@ export function createModelViewer(hooks) {
       label('b', `${panes.b.model} · no forecast at ${utc(chosen.valid)} in this run`);
     }
     await Promise.all(actions);
-    if (serial === selectionSerial && panes.a.frames[sliderIndex] === chosen) void prefetch(sliderIndex, serial);
+    if (!loop && serial === selectionSerial && panes.a.frames[sliderIndex] === chosen) void prefetch(sliderIndex, serial);
   }
 
   async function configure(state, { preserve = true, cycle, silent = false, draw = true } = {}) {
@@ -325,18 +337,142 @@ export function createModelViewer(hooks) {
   }
 
   async function tick() {
-    if (!playing || panes.a.frames.length < 2) return pause();
+    if (!playing || timeline().length < 2) return pause();
     const start = performance.now();
-    await selectFrame((sliderIndex + 1) % panes.a.frames.length);
+    await selectFrame((sliderIndex + 1) % timeline().length);
     if (playing) timer = setTimeout(tick, Math.max(0, Number($('model-speed').value) - (performance.now() - start)));
   }
+
+  function canLoop(){
+    const state=panes.a, current=state.current;
+    return enabled && compare!=='model' && !MODEL_PRODUCTS[state.product].iem &&
+      current?.result && current.productKey===state.product && current.model===state.model &&
+      current.init===state.run && state.frames.length>=2;
+  }
+
+  function updateLoopButton(){
+    const button=$('model-loop');
+    button.dataset.phase=loop?.phase || '';
+    button.disabled=!loop && !canLoop();
+    if(loop?.phase==='loading'){
+      button.textContent='Cancel '+loop.done+'/'+loop.total;
+      button.title='Cancel preloading forecast frames';
+    }else if(loop?.phase==='ready'){
+      button.textContent='Exit loop · '+loop.frames.length+(loop.frames.length<loop.total?'/'+loop.total:'');
+      button.title=loop.notice || 'All loop frames held in memory; tap to exit';
+    }else{
+      button.textContent='Fcst loop';
+      button.title=loopNotice || (compare==='model'?'Select single map or model + radar to preload':MODEL_PRODUCTS[panes.a.product].iem?'Provider raster imagery is not supported by native loop preload':'Preload a forecast loop');
+    }
+  }
+
+  function exitLoop(){
+    if(!loop)return;
+    const old=loop;
+    const frame=timeline()[sliderIndex];
+    loop=null;
+    ++selectionSerial;
+    ++panes.a.render; ++panes.b.render;
+    cache.releaseLoop();
+    if(old.phase==='loading')cache.cancelExcept();
+    sliderIndex=Math.max(0,panes.a.frames.indexOf(nearest(panes.a.frames,frame?.valid ?? panes.a.current?.frame?.valid ?? 0,x=>x.valid)));
+    controls();
+  }
+
+  function requestedLoop(){
+    return chooseLoopFrames(panes.a.frames,Number($('loop-start').value),Number($('loop-end').value),Number($('loop-stride').value));
+  }
+
+  function estimateLoop(){
+    const selected=requestedLoop();
+    const frame=panes.a.current?.result;
+    const estimate=frame ? frameBytes(frame)*selected.length : 0;
+    const over=estimate>LOOP_BUDGET;
+    $('loop-estimate').textContent=selected.length<2?'Choose at least two published frames.':
+      selected.length+' frames · about '+Math.ceil(estimate/1048576)+' MiB decoded memory'+(over?' (choose a shorter range or wider spacing; limit 96 MiB)':' (96 MiB limit)');
+    $('loop-load').disabled=selected.length<2||over||!canLoop();
+  }
+
+  function openLoopDialog(){
+    if(!canLoop())return;
+    const state=panes.a;
+    const options=()=>state.frames.map((frame,index)=>new Option(lead(frame.hour)+' · '+utc(frame.valid),index));
+    $('loop-start').replaceChildren(...options());
+    $('loop-end').replaceChildren(...options());
+    const first=sliderIndex>=state.frames.length-1?0:sliderIndex;
+    $('loop-start').value=first;
+    const target=state.frames[first].hour+12;
+    let last=state.frames.findIndex((frame,i)=>i>first&&frame.hour>=target);
+    if(last<0)last=state.frames.length-1;
+    $('loop-end').value=last;
+    $('loop-stride').value='1';
+    while(requestedLoop().length>2&&frameBytes(state.current.result)*requestedLoop().length>LOOP_BUDGET){
+      $('loop-end').value=Number($('loop-end').value)-1;
+    }
+    $('loop-context').textContent=state.model+' · '+MODEL_PRODUCTS[state.product].label+' · '+utc(state.run);
+    estimateLoop();
+    $('forecast-loop-dialog').showModal();
+  }
+
+  async function preloadLoop(){
+    if(!canLoop())return;
+    const selected=requestedLoop();
+    if(selected.length<2||frameBytes(panes.a.current.result)*selected.length>LOOP_BUDGET)return;
+    $('forecast-loop-dialog').close();
+    pause();
+    loopNotice='';
+    ++selectionSerial;
+    for(const state of Object.values(panes)){++state.serial;++state.render;state.controller?.abort();}
+    cache.cancelExcept();
+    const state=panes.a, product=state.product, run=state.run;
+    const task={phase:'loading',frames:[],done:0,total:selected.length,notice:''};
+    loop=task;
+    controls();
+    let failure='';
+    for(const frame of selected){
+      if(loop!==task||!enabled)return;
+      try{
+        await cache.retain(frame,product,run);
+        if(loop!==task||!enabled)return;
+        task.frames.push(frame);
+      }catch(error){
+        if(loop!==task||!enabled)return;
+        failure=error.message;
+        break;
+      }
+      task.done=task.frames.length;
+      updateLoopButton();
+    }
+    if(loop!==task||!enabled)return;
+    if(task.frames.length<2){
+      exitLoop();
+      loopNotice='Loop not loaded: '+(failure||'Not enough available frames');
+      updateLoopButton();
+      summary(loopNotice,true);
+      return;
+    }
+    task.phase='ready';
+    task.notice=failure?'Loaded '+task.frames.length+' of '+task.total+' frames: '+failure:'All '+task.frames.length+' frames preloaded';
+    sliderIndex=Math.max(0,task.frames.indexOf(nearest(task.frames,state.current?.frame?.valid??task.frames[0].valid,x=>x.valid)));
+    controls();
+    await selectFrame(sliderIndex);
+    if(loop===task&&failure)summary(task.notice,true);
+  }
+
+  $('model-loop').onclick=()=>{
+    if(loop){pause();exitLoop();loopNotice='';void selectFrame(sliderIndex);}
+    else openLoopDialog();
+  };
+  $('loop-close').onclick=()=>$('forecast-loop-dialog').close();
+  for(const id of ['loop-start','loop-end','loop-stride'])$(id).onchange=estimateLoop;
+  $('loop-load').onclick=()=>void preloadLoop();
 
   for (const state of Object.values(panes)) {
     const model = $(`model-${state.slot}`);
     model.replaceChildren(...Object.keys(MODELS).map(name => new Option(name, name)));
     model.value = state.model;
     model.onchange = () => {
-      pause();
+      pause(); exitLoop();
       ++state.render;
       state.model = model.value;
       // Preserve the user's automatic/latest selection across models.
@@ -347,7 +483,7 @@ export function createModelViewer(hooks) {
     };
     refreshFieldOptions(state);
     $(`field-${state.slot}`).onchange = event => {
-      pause();
+      pause(); exitLoop();
       ++state.render;
       const previous = MODEL_PRODUCTS[state.product];
       state.product = event.target.value;
@@ -361,7 +497,7 @@ export function createModelViewer(hooks) {
       }
     };
     $(`run-${state.slot}`).onchange = event => {
-      pause();
+      pause(); exitLoop();
       ++state.render;
       state.automatic = event.target.value === 'latest';
       void configure(state, { cycle: state.automatic ? undefined : Number(event.target.value) });
@@ -369,7 +505,9 @@ export function createModelViewer(hooks) {
   }
 
   async function setCompare(value) {
+    exitLoop();
     compare = value;
+    updateLoopButton();
     hooks.save('model-compare', value);
     $('compare').value = value;
     $('model-b-controls').hidden = value !== 'model';
@@ -385,10 +523,10 @@ export function createModelViewer(hooks) {
   }
 
   async function refresh(silent = false) {
-    if (!enabled) return;
+    if (!enabled || loop || $('forecast-loop-dialog').open) return;
     const active = compare === 'model' ? [panes.a, panes.b] : [panes.a];
     await Promise.all(active.map(pane => configure(pane, { silent, draw: false })));
-    if (enabled && !playing && panes.a.frames.length) {
+    if (enabled && !loop && !playing && panes.a.frames.length) {
       const frame = panes.a.frames[sliderIndex];
       if (!silent || panes.a.current?.frame?.valid !== frame?.valid || panes.a.current?.init !== panes.a.run ||
           compare === 'model' && (panes.b.current?.frame?.valid !== frame?.valid || panes.b.current?.init !== panes.b.run)) await selectFrame(sliderIndex);
@@ -397,7 +535,7 @@ export function createModelViewer(hooks) {
 
   $('model-region').value = region;
   $('model-region').onchange = e => {
-    pause();
+    pause(); exitLoop();
     region = e.target.value === 'full' ? 'full' : 'se';
     hooks.save('model-region', region);
     ++selectionSerial; ++panes.a.render; ++panes.b.render;
@@ -407,7 +545,7 @@ export function createModelViewer(hooks) {
   $('model-speed').value = hooks.read('model-speed', '420');
   $('model-speed').onchange = e => hooks.save('model-speed', e.target.value);
   $('compare').onchange = event => { pause(); void setCompare(event.target.value); };
-  $('model-refresh').onclick = () => { pause(); void refresh(); };
+  $('model-refresh').onclick = () => { pause(); exitLoop(); void refresh(); };
   $('model-frame').oninput = event => {
     pause();
     sliderIndex = Number(event.target.value);
@@ -415,9 +553,11 @@ export function createModelViewer(hooks) {
     ++selectionSerial;
     ++panes.a.render; ++panes.b.render;
     // Keep the displayed frame and its metadata until a settled request is ready.
-    scrubTimer = setTimeout(() => void selectFrame(sliderIndex), 85);
+    const frame=timeline()[sliderIndex];
+    if (loop?.phase==='ready' || frame && cache?.has(frame,panes.a.product)) void selectFrame(sliderIndex);
+    else scrubTimer = setTimeout(() => void selectFrame(sliderIndex), 85);
   };
-  $('model-frame').onchange = () => { clearTimeout(scrubTimer); void selectFrame(Number($('model-frame').value)); };
+  $('model-frame').onchange = () => { clearTimeout(scrubTimer); if(loop?.phase!=='ready')void selectFrame(Number($('model-frame').value)); };
   $('model-back').onclick = () => { pause(); void selectFrame(sliderIndex - 1); };
   $('model-forward').onclick = () => { pause(); void selectFrame(sliderIndex + 1); };
   $('model-play').onclick = () => {
@@ -454,7 +594,8 @@ export function createModelViewer(hooks) {
     close() {
       enabled = false;
       ++selectionSerial;
-      pause();
+      pause(); exitLoop();
+      if($('forecast-loop-dialog').open)$('forecast-loop-dialog').close();
       cache?.cancelExcept();
       for (const pane of Object.values(panes)) {
         ++pane.render;
@@ -464,6 +605,7 @@ export function createModelViewer(hooks) {
         pane.displayed = false;
         label(pane.slot, '');
       }
+      legendSignature='';
       $('model-panel').hidden = true;
       hooks.paint('a', null, null);
       hooks.paint('b', null, null);

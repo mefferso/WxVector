@@ -1,27 +1,20 @@
+import { FrameStore, LOOP_BUDGET } from './loop.js';
 export const forecastKey = (frame, product) => `${frame.url}:${frame.hour}:${product}`;
 
 export class ForecastCache {
   constructor(region = 'se') {
     this.region = region;
     this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-    this.entries = new Map();
+    this.store = new FrameStore(LOOP_BUDGET);
     this.pending = new Map();
-    this.bytes = 0;
     this.serial = 0;
-    this.maxBytes = 96 * 1024 * 1024;
     this.worker.onmessage = ({ data: { id, result, error } }) => {
       const job = [...this.pending.values()].find(item => item.id === id);
       if (!job) return;
       this.pending.delete(job.key);
       if (error) { job.reject(new Error(error)); return; }
-      const bytes = result.values.byteLength + result.pixels.byteLength + result.vertices.byteLength;
-      this.entries.set(job.key, { result, bytes });
-      this.bytes += bytes;
-      while (this.bytes > this.maxBytes && this.entries.size > 1) {
-        const oldest = this.entries.keys().next().value;
-        this.bytes -= this.entries.get(oldest).bytes;
-        this.entries.delete(oldest);
-      }
+      try { this.store.put(job.key,result); }
+      catch(error) { job.reject(error); return; }
       job.resolve(result);
     };
     this.worker.onerror = event => {
@@ -33,12 +26,8 @@ export class ForecastCache {
 
   load(frame, product, init) {
     const key = forecastKey(frame, product);
-    if (this.entries.has(key)) {
-      const entry = this.entries.get(key);
-      this.entries.delete(key);
-      this.entries.set(key, entry);
-      return Promise.resolve(entry.result);
-    }
+    const cached = this.store.get(key);
+    if (cached) return Promise.resolve(cached);
     if (this.pending.has(key)) return this.pending.get(key).promise;
     if (this.failure) return Promise.reject(this.failure);
     const id = ++this.serial;
@@ -50,11 +39,19 @@ export class ForecastCache {
     return promise;
   }
 
+  has(frame,product){return this.store.has(forecastKey(frame,product));}
+  async retain(frame,product,init){
+    const key=forecastKey(frame,product);
+    this.store.pin(key);
+    try{return await this.load(frame,product,init);}
+    catch(error){this.store.unpin(key);throw error;}
+  }
+  releaseLoop(){this.store.release();}
+
   setRegion(region) {
     if (this.region === region) return;
     this.cancelExcept();
-    this.entries.clear();
-    this.bytes = 0;
+    this.store.clear();
     this.region = region;
   }
 

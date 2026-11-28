@@ -70,7 +70,7 @@
     <section id="model-panel" aria-label="Model forecast controls" hidden>
       <div id="model-legend"><div id="model-legend-body"></div><button id="model-smooth" type="button" aria-pressed="false" title="Toggle visual interpolation for this model">Smooth</button></div>
       <div id="quick-fields" class="quick-fields" aria-label="Quick model products"></div>
-      <div class="model-timeline-range"><span id="model-start">—</span><output id="model-lead">—</output><span id="model-end">—</span></div>
+      <div class="model-timeline-range"><span id="model-start">—</span><output id="model-lead">—</output><span id="model-end">—</span><button id="model-loop" type="button" disabled title="Preload a forecast loop">Fcst loop</button></div>
       <div class="playback model-playback">
         <label class="scrubber model-scrubber"><span class="sr-only">Forecast hour</span><input id="model-frame" type="range" min="0" max="0" value="0"></label>
         <button id="model-back" type="button" aria-label="Previous forecast hour">‹</button>
@@ -121,6 +121,18 @@
     <button id="nav-obs" type="button" disabled title="Observations coming later"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h13a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h7"/></svg>Obs</button>
     <button id="nav-more" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
   </nav>
+  <dialog id="forecast-loop-dialog" aria-labelledby="forecast-loop-title">
+    <div class="dialog-heading"><strong id="forecast-loop-title">Preload forecast loop</strong><button id="loop-close" type="button" aria-label="Close">×</button></div>
+    <p id="loop-context"></p>
+    <div class="loop-fields">
+      <label>Start <select id="loop-start"></select></label>
+      <label>End <select id="loop-end"></select></label>
+      <label>Frame spacing <select id="loop-stride"><option value="1">Every frame</option><option value="2">Every 2nd frame</option><option value="3">Every 3rd frame</option><option value="4">Every 4th frame</option><option value="6">Every 6th frame</option><option value="12">Every 12th frame</option></select></label>
+    </div>
+    <p id="loop-estimate" role="status"></p>
+    <button id="loop-load" type="button">Load forecast loop</button>
+    <p class="loop-note">Loads native grid values into memory once, at full native resolution. The slider then covers only the loaded frames. A new model, run, field or coverage ends the loop.</p>
+  </dialog>
   <dialog id="sites" aria-labelledby="sites-title">
     <div class="dialog-heading"><h1 id="sites-title">Radar sites</h1><form method="dialog"><button aria-label="Close radar sites">Close</button></form></div>
     <button id="mosaic" type="button">U.S. reflectivity mosaic</button>

@@ -203,3 +203,14 @@ body.center-sampling .reading { display:none; }
 #model-smooth { font-size:11px; min-height:34px; border-radius:16px; padding:0 8px; background:transparent; flex:0 0 auto; }
 #model-smooth[aria-pressed="true"] { background:#20374a; color:var(--accent); border-color:var(--accent); }
 @media(max-width:360px) { .legend-values { font-size:9px; } #model-smooth { padding:0 5px; } }
+
+#model-loop { min-height:29px; border-radius:16px; font-size:11px; padding:0 8px; background:transparent; white-space:nowrap; }
+#model-loop[data-phase="ready"] { color:var(--accent); border-color:var(--accent); background:#20374a; }
+#model-loop[data-phase="loading"] { color:#ffc48a; }
+#forecast-loop-dialog { padding:15px; }
+#forecast-loop-dialog p { font-size:13px; line-height:1.4; }
+.loop-fields { display:grid; gap:8px; }
+.loop-fields label { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.loop-fields select { min-width:135px; }
+#loop-load { width:100%; }
+.loop-note { color:var(--secondary); }
