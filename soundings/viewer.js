@@ -27,10 +27,10 @@ export function createSoundings({panes,read,save}){
  function sync(){draw();void loadCatalog();}
  function cancel(){serial++;request?.abort();request=null;}
  function display(p){
-  profile=p;profile.analysis=indices(p.levels,p.base);el('sounding-status').textContent=p.source+' · '+new Date(p.valid).toISOString().replace('T',' ').slice(0,16)+'Z · '+p.levels.length+' published levels · '+Math.round(p.bytes/1024)+' KiB · age '+Math.max(0,Math.round((Date.now()-p.valid)/60000))+' min';
+  profile=p;profile.analysis=indices(p.levels,p.base);const utc=t=>new Date(t).toISOString().replace('T',' ').slice(0,16)+'Z';el('sounding-status').textContent=p.source+' · '+(p.init==null?utc(p.valid)+' · age '+Math.max(0,Math.round((Date.now()-p.valid)/60000))+' min':'Init '+utc(p.init)+' · Valid '+utc(p.valid)+' · native '+p.coords.map(x=>x.toFixed(3)).join(', '))+' · '+p.levels.length+' levels · '+(p.networkBytes==null?Math.round(p.bytes/1024)+' KiB':(p.networkBytes/1048576).toFixed(1)+' MiB downloaded');
   render();
  }
- function render(){if(!profile)return;renderSounding(profile,host,table,{tab,selected});host.style.width=zoom*100+'%';}
+ function render(){if(!profile)return;renderSounding(profile,host,table,{tab,selected});host.style.width=zoom*100+'%';for(const k of ['skew','hodo'])el('sounding-'+k).setAttribute('aria-pressed',String(k===tab));}
  async function load(times){
   cancel();const n=serial,c=new AbortController();request=c;const timer=setTimeout(()=>c.abort(),25000);
   profile=null;host.replaceChildren();table.replaceChildren();el('sounding-status').textContent='Checking published launches…';
@@ -63,7 +63,19 @@ export function createSoundings({panes,read,save}){
  host.addEventListener('pointerdown',e=>{pointers.set(e.pointerId,[e.clientX,e.clientY]);if(pointers.size===2){const [a,b]=[...pointers.values()];pinch={distance:Math.hypot(a[0]-b[0],a[1]-b[1]),zoom};}});
  host.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,[e.clientX,e.clientY]);if(pinch&&pointers.size===2){const [a,b]=[...pointers.values()];zoom=Math.max(1,Math.min(3,pinch.zoom*Math.hypot(a[0]-b[0],a[1]-b[1])/pinch.distance));host.style.width=zoom*100+'%';}});
  for(const event of ['pointerup','pointercancel','pointerleave'])host.addEventListener(event,e=>{pointers.delete(e.pointerId);pinch=null;});
- return {setActive(v){active=v;sync();},sync,click(pane,point){
+ async function openModel(selection){
+  cancel();const n=serial,c=new AbortController();request=c;const timer=setTimeout(()=>c.abort(),240000);
+  profile=null;zoom=1;tab='skew';host.replaceChildren();table.replaceChildren();
+  el('sounding-time').hidden=true;el('sounding-title').textContent=(selection.model==='RRFSH'?'RRFS Hourly':selection.model)+' · '+selection.target[1].toFixed(3)+'°, '+selection.target[0].toFixed(3)+'°';
+  el('sounding-status').textContent='Reading exact run/lead inventory… full pressure-level profiles may require tens to hundreds of MiB on a cold cache. Close to cancel.';
+  if(!dialog.open)dialog.showModal();
+  try{
+   const p=await selection.load(c.signal,p=>{if(n===serial)el('sounding-status').textContent='Reading GRIB ranges '+p.done+'/'+p.total+' · '+(p.planned/1048576).toFixed(1)+' MiB upper bound · '+(p.networkBytes/1048576).toFixed(1)+' MiB downloaded. Close to cancel.';});
+   if(n===serial)display(p);
+  }catch(e){if(n===serial)el('sounding-status').textContent=c.signal.aborted?'Model sounding canceled or timed out.':e.message;}
+  finally{clearTimeout(timer);if(n===serial)request=null;}
+ }
+ return {openModel,setActive(v){active=v;sync();},sync,click(pane,point){
   if(!visible||!active||!pane.map.getLayer('raob-sites'))return false;
   const f=pane.map.queryRenderedFeatures([[point.x-10,point.y-10],[point.x+10,point.y+10]],{layers:['raob-sites']})[0];if(!f)return false;open(f.properties);return true;
  }};

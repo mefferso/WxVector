@@ -10,9 +10,12 @@ export class ForecastCache {
     this.diskStats=null;
     this.worker.postMessage({diskLimit:profile?.disk ?? 128*1024*1024});
     this.pending = new Map();
+    this.profileJobs=new Map();
     this.serial = 0;
     this.setDisk(diskEnabled);
-    this.worker.onmessage = ({ data: { id, result, error, diskStats } }) => {
+    this.worker.onmessage = ({ data: { id, result, error, diskStats,profileResult,profileProgress } }) => {
+      const profileJob=this.profileJobs.get(id);
+      if(profileJob){if(profileProgress){profileJob.progress(profileProgress);return;}this.profileJobs.delete(id);profileJob.cleanup();if(error)profileJob.reject(new Error(error));else profileJob.resolve(profileResult);return;}
       if(diskStats){this.diskStats=diskStats;return;}
       const job = [...this.pending.values()].find(item => item.id === id);
       if (!job) return;
@@ -28,6 +31,7 @@ export class ForecastCache {
       this.failure = new Error(event.message || 'Model decoder worker failed to load');
       for (const job of this.pending.values()) job.reject(this.failure);
       this.pending.clear();
+      for(const job of this.profileJobs.values()){job.cleanup();job.reject(this.failure);}this.profileJobs.clear();
     };
   }
 
@@ -47,6 +51,18 @@ export class ForecastCache {
     return promise;
   }
 
+  sounding(profile,signal,progress=()=>{}){
+    if(this.failure)return Promise.reject(this.failure);
+    if(signal?.aborted)return Promise.reject(new DOMException('Canceled','AbortError'));
+    const id=++this.serial;
+    return new Promise((resolve,reject)=>{
+      const abort=()=>{this.worker.postMessage({id,cancel:true});this.profileJobs.delete(id);cleanup();reject(new DOMException('Canceled','AbortError'));};
+      const cleanup=()=>signal?.removeEventListener('abort',abort);
+      this.profileJobs.set(id,{resolve,reject,progress,cleanup});
+      signal?.addEventListener('abort',abort,{once:true});
+      this.worker.postMessage({id,profile});
+    });
+  }
   setProfile(profile){this.store.resize(profile.ram);this.worker.postMessage({diskLimit:profile.disk});}
   requestDiskStats(){this.worker.postMessage({diskStats:true});}
   setDisk(enabled){this.worker.postMessage({diskEnabled:Boolean(enabled)});}

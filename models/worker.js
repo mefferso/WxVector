@@ -1,5 +1,6 @@
 import { decodeModel, fieldPlan, parseIndex, rangeHeader } from './grib.js';
 import { request } from './source.js';
+import { extractProfile } from './profile.js';
 import { readRange, writeRange, readDecoded, writeDecoded, setDiskLimit, getDiskStats } from './disk.js';
 let diskEnabled=true;
 
@@ -8,7 +9,7 @@ const controllers = new Map();
 const ranges = new Map();
 let rangeBytes = 0;
 const rangeLimit = 32 * 1024 * 1024;
-async function cachedRange(url, range, signal, counters) {
+async function cachedRange(url, range, signal, counters, persist=true) {
   const key = url + '|' + range;
   if (ranges.has(key)) {
     const hit = ranges.get(key); ranges.delete(key); ranges.set(key, hit); return hit;
@@ -18,7 +19,8 @@ async function cachedRange(url, range, signal, counters) {
   if(signal.aborted)throw new DOMException('Canceled','AbortError');
   if(!data){
     data=await request(url, {signal, headers:{Range:range}});
-    if(diskEnabled&&!signal.aborted)writeRange(key,data);
+    counters.networkBytes=(counters.networkBytes||0)+data.byteLength;
+    if(persist&&diskEnabled&&!signal.aborted)writeRange(key,data);
   }
   if (signal.aborted) throw new DOMException('Canceled','AbortError');
   if (!ranges.has(key) && data.byteLength <= rangeLimit) {
@@ -54,6 +56,10 @@ self.onmessage = async ({ data }) => {
   const version=['pQpf','uh','shear'].includes(product)?2:1;
   const decodedKey='decoded:v'+version+'|'+[url,product,init,hour,region].join('|');
   try {
+    if(data.profile){
+      const result=await extractProfile({...data.profile,signal:controller.signal,indexFor,rangeFor:async(url,range,signal)=>{const c={diskHits:0,networkBytes:0};const buffer=await cachedRange(url,range,signal,c,false);return {buffer,networkBytes:c.networkBytes};},progress:p=>self.postMessage({id,profileProgress:p})});
+      if(!controller.signal.aborted)self.postMessage({id,profileResult:result});return;
+    }
     const saved=diskEnabled?await readDecoded(decodedKey):null;
     if(controller.signal.aborted)return;
     if(saved){const result={...saved,networkMs:0,decodeMs:0,bytes:0,diskHits:0,decodedDiskHit:true};self.postMessage({id,result},[result.values.buffer,result.pixels.buffer,result.vertices.buffer,result.table.buffer]);return;}

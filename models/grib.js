@@ -54,7 +54,7 @@ export function fieldPlan(index, productKey, init, hour) {
 
 const windCode = { UGRD: [2, 2], VGRD: [2, 3], VUCSH: [2, 15,192], VVCSH: [2, 16,193] };
 
-function unpack(buffer, record, init) {
+export function unpack(buffer, record, init) {
   const messages = splitMessages(new Uint8Array(buffer));
   if (messages.length !== 1) throw new Error('GRIB range did not contain exactly one message');
   const fields = parseFields(messages[0]);

@@ -1,0 +1,39 @@
+name: Model sounding and reference validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'models/profile.js'
+      - 'scripts/profile-smoke.js'
+      - 'scripts/sounding-reference.js'
+      - 'scripts/sounding-reference.py'
+      - '.github/workflows/profile-validation.yml'
+permissions:
+  contents: read
+jobs:
+  profiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/profile-smoke.js
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'metpy==1.7.1'
+      - run: node scripts/sounding-reference.js
+      - run: python scripts/sounding-reference.py

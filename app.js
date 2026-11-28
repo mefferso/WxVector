@@ -13,7 +13,7 @@ import { createObservations } from './obs/viewer.js';
 import { createSoundings } from './soundings/viewer.js';
 
 const el = id => document.getElementById(id);
-const emptyReading = pane => { el(`reading-${pane.slot}`).hidden = true; };
+const emptyReading = pane => { el(`reading-${pane.slot}`).hidden = true; el(`point-sounding-${pane.slot}`).hidden=true; };
 
 function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem('wx.' + key)) ?? fallback; } catch { return fallback; }
@@ -479,7 +479,13 @@ function resetMeasure() {
 
 function mapClick(pane, target) {
   if (centerSampling || obsMode) return;
-  if (modelMode) return models.tap(pane.slot, target);
+  if (modelMode) {
+    models.tap(pane.slot,target);
+    const action=el('point-sounding-'+pane.slot),selection=models.soundingSelection(pane.slot,target);
+    action.hidden=!selection;
+    action.onclick=()=>{if(selection)soundings.openModel(selection);};
+    return;
+  }
   if (measuring) {
     if (points.length >= 2) points = [];
     points.push(target);
@@ -649,6 +655,8 @@ function scheduleCenterSample() {
       const message = modelMode ? models.sample(slot,target,true) : radarSampleText(pane,target,true);
       const output = el('center-value-' + slot);
       if (output.textContent !== message) output.textContent = message;
+      const action=el('center-sounding-'+slot),selection=modelMode?models.soundingSelection(slot,target):null;
+      action.hidden=!selection;action.onclick=()=>{if(selection)soundings.openModel(selection);};
     }
   });
 }

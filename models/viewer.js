@@ -727,6 +727,11 @@ export function createModelViewer(hooks) {
       hooks.paint('b', null, null);
       hooks.compare('');
     },
+    soundingSelection(slot,target){
+      const current=panes[slot]?.current;
+      if(!current||!current.result||!['HRRR','RRFSH'].includes(current.model)||!Number.isInteger(current.frame.hour))return null;
+      return {model:current.model,init:current.init,hour:current.frame.hour,valid:current.frame.valid,target:[...target],load:(signal,progress)=>cache.sounding({model:current.model,init:current.init,hour:current.frame.hour,target:[...target]},signal,progress)};
+    },
     sample(slot, target, compact = false) {
       if (slot === 'b' && compare !== 'model') return 'Mosaic · values unavailable';
       return modelSampleText(panes[slot].current, target, compact);
