@@ -129,13 +129,13 @@ export function indices(levels,base){
  result.parcels={SB:parcel(rows,surface),ML:parcel(rows,mixed(rows)),MU:parcel(rows,mu)};
  let water=0;for(let i=1;i<rows.length;i++){const a=rows[i-1],b=rows[i],q=x=>{const r=mix(x.p,x.td);return r/(1+r);};water+=(a.p-b.p)*100*(q(a)+q(b))/(2*G);}result.pwat=water/25.4;
  const lclHeight=p=>{const z=p&&atPressure(rows,p.lcl,['z']);return z&&finite(base)?Math.max(0,z.z-base):null;};
- const sb=result.parcels.SB,ml=result.parcels.ML,mu=result.parcels.MU;
+ const sb=result.parcels.SB,ml=result.parcels.ML,muParcel=result.parcels.MU;
  for(const p of Object.values(result.parcels))if(p)p.lclHeight=lclHeight(p);
  result.fixed=fixedSTP(sb?.cape,sb?.lclHeight,result.srh[0],finite(result.shear[2])?result.shear[2]*KT:NaN);
  result.effective=effectiveLayer(rows,result,base);
  const e=result.effective;
  result.stp=effectiveSTP(ml?.cape,e?.esrh,finite(e?.ebwd)?e.ebwd*KT:NaN,ml?.lclHeight,ml?.cin,!!e);
- result.scp=scp(mu?.cape,e?.esrh,finite(e?.ebwd)?e.ebwd*KT:NaN,!!e);
+ result.scp=scp(muParcel?.cape,e?.esrh,finite(e?.ebwd)?e.ebwd*KT:NaN,!!e);
  result.dcape=downdraftCAPE(rows);
  return result;
 }
