@@ -73,12 +73,13 @@
         <label><span class="sr-only">Comparison model run</span><select id="run-b"></select></label>
       </div>
       <div id="forecast-status" role="status"></div>
-      <div class="playback">
+      <div class="playback model-playback">
+        <label class="scrubber model-scrubber"><span class="sr-only">Forecast hour</span><input id="model-frame" type="range" min="0" max="0" value="0"></label>
         <button id="model-back" type="button" aria-label="Previous forecast hour">‹</button>
         <button id="model-play" type="button" aria-label="Play forecast">▶</button>
         <button id="model-forward" type="button" aria-label="Next forecast hour">›</button>
-        <label class="scrubber"><span class="sr-only">Forecast hour</span><input id="model-frame" type="range" min="0" max="0" value="0"></label>
         <output id="model-lead">—</output>
+        <label class="model-speed"><span class="sr-only">Model playback speed</span><select id="model-speed"><option value="840">0.5×</option><option value="420">1×</option><option value="210">2×</option></select></label>
       </div>
       <details id="model-legend"><summary>Legend</summary><div id="model-legend-body"></div></details>
     </section>

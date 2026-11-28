@@ -7,6 +7,7 @@ const $ = id => document.getElementById(id);
 const utc = time => new Date(time).toISOString().slice(5, 16).replace('T', ' ') + 'Z';
 const lead = hours => hours % 1 === 0 ? `F${String(hours).padStart(2, '0')}` :
   `+${Math.floor(hours)}h${String(Math.round((hours % 1) * 60)).padStart(2, '0')}`;
+import { forecastTimeLines } from './time-label.js';
 const nearest = (items, time, getter = value => value) => items.reduce((best, item) =>
   best == null || Math.abs(getter(item) - time) < Math.abs(getter(best) - time) ? item : best, null);
 
@@ -38,7 +39,12 @@ export function createModelViewer(hooks) {
 
   function label(slot, message) {
     const element = $(`model-label-${slot}`);
-    element.textContent = message;
+    element.replaceChildren();
+    for (const line of (message || '').split('\n')) {
+      const row = document.createElement('div');
+      row.textContent = line;
+      element.append(row);
+    }
     element.hidden = !message;
   }
 
@@ -116,7 +122,8 @@ export function createModelViewer(hooks) {
   }
 
   function showLoading(state, frame) {
-    label(state.slot, `${state.model} · ${MODEL_PRODUCTS[state.product].label}\nLoading ${lead(frame.hour)} · valid ${utc(frame.valid)}`);
+    if (!state.displayed) label(state.slot, `${state.model} – ${MODEL_PRODUCTS[state.product].label}\nLoading ${lead(frame.hour)}…`);
+    if (state.slot === 'a') summary(`Loading ${lead(frame.hour)} · valid ${utc(frame.valid)}…`);
   }
 
   async function show(state, frame) {
@@ -134,13 +141,17 @@ export function createModelViewer(hooks) {
       hooks.paint(state.slot, result, product.iem ? frame.url : null);
       state.current = { result, productKey, frame };
       const interval = result?.interval?.replace(/ fcst$/, '');
-      label(state.slot, `${state.model} · ${product.label}\nInit ${utc(init)} · ${lead(frame.hour)}\nValid ${utc(frame.valid)}${interval ? ' · ' + interval : ''}`);
-      if (state.slot === 'a') summary(product.iem ? 'IEM imagery · native grid values unavailable' : 'Tap the map to sample the native grid');
+      state.displayed = true;
+      label(state.slot, forecastTimeLines(state.model, product.label, init, frame.valid).join('\n'));
+      if (interval) $(`model-label-${state.slot}`).title = interval;
+      else $(`model-label-${state.slot}`).removeAttribute('title');
+      if (state.slot === 'a') summary((product.iem ? 'IEM imagery · native grid values unavailable' : 'Tap the map to sample the native grid') + (interval ? ' · ' + interval : ''));
       if (result) console.debug('WxVector model frame', { model: state.model, product: productKey, hour: frame.hour,
         bytes: result.bytes, networkMs: result.networkMs, decodeMs: result.decodeMs, shape: [result.width, result.height] });
     } catch (error) {
       if (!enabled || revision !== state.render) return;
       hooks.paint(state.slot, null, null);
+      state.displayed = false;
       label(state.slot, `${state.model} · ${lead(frame.hour)} unavailable\n${error.message}`);
       if (state.slot === 'a') summary(error.message, true);
     }
@@ -161,6 +172,7 @@ export function createModelViewer(hooks) {
     if (!frames.length) {
       controls();
       hooks.paint('a', null, null);
+      panes.a.displayed = false;
       label('a', `${panes.a.model} · No published forecast hours for this selection`);
       return;
     }
@@ -180,6 +192,7 @@ export function createModelViewer(hooks) {
       ++panes.b.render;
       panes.b.current = null;
       hooks.paint('b', null, null);
+      panes.b.displayed = false;
       label('b', `${panes.b.model} · no forecast at ${utc(chosen.valid)} in this run`);
     }
     await Promise.all(actions);
@@ -196,7 +209,7 @@ export function createModelViewer(hooks) {
     const prior = state.run;
     const product = MODEL_PRODUCTS[state.product];
     if (!silent) {
-      label(state.slot, `${state.model} · Checking published runs…`);
+      if (!state.displayed) label(state.slot, `${state.model} · Checking published runs…`);
       if (state.slot === 'a') summary('Checking published model runs…');
     }
     try {
@@ -234,6 +247,7 @@ export function createModelViewer(hooks) {
         refreshRunOptions(state);
         if (state.slot === 'a') controls();
         hooks.paint(state.slot, null, null);
+        state.displayed = false;
         label(state.slot, `${state.model} · ${error.message}`);
       }
       if (state.slot === 'a') summary(error.message, true);
@@ -251,7 +265,7 @@ export function createModelViewer(hooks) {
     if (!playing || panes.a.frames.length < 2) return pause();
     const start = performance.now();
     await selectFrame((sliderIndex + 1) % panes.a.frames.length);
-    if (playing) timer = setTimeout(tick, Math.max(0, 420 - (performance.now() - start)));
+    if (playing) timer = setTimeout(tick, Math.max(0, Number($('model-speed').value) - (performance.now() - start)));
   }
 
   for (const state of Object.values(panes)) {
@@ -262,8 +276,7 @@ export function createModelViewer(hooks) {
       pause();
       ++state.render;
       state.model = model.value;
-      const currentRun = state.run;
-      if (currentRun != null) state.automatic = false;
+      // Preserve the user's automatic/latest selection across models.
       if (!FIELDS[state.model].includes(state.product)) state.product = FIELDS[state.model][0];
       refreshFieldOptions(state);
       legend();
@@ -316,6 +329,8 @@ export function createModelViewer(hooks) {
     }
   }
 
+  $('model-speed').value = hooks.read('model-speed', '420');
+  $('model-speed').onchange = e => hooks.save('model-speed', e.target.value);
   $('compare').onchange = event => { pause(); void setCompare(event.target.value); };
   $('model-refresh').onclick = () => { pause(); void refresh(); };
   $('model-frame').oninput = event => { pause(); void selectFrame(Number(event.target.value)); };
@@ -360,6 +375,7 @@ export function createModelViewer(hooks) {
         ++pane.serial;
         pane.controller?.abort();
         pane.current = null;
+        pane.displayed = false;
         label(pane.slot, '');
       }
       $('model-panel').hidden = true;

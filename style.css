@@ -116,3 +116,17 @@ dialog::backdrop { background: #060b11a6; }
 .legend-bar { height: 9px; border-radius: 4px; margin: 5px 0 3px; }
 .legend-values { display: flex; justify-content: space-between; gap: 4px; }
 .legend-item a { color: var(--accent); }
+
+/* Forecast metadata: prominent, centered and stable while scrubbing. */
+.model-label { left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: calc(100% - 100px); text-align: center; font-variant-numeric: tabular-nums; font-weight: 750; line-height: 1.25; padding: 8px 12px; background: #101923f5; }
+.model-label > div:first-child { font-size: clamp(15px, 2.6vw, 20px); overflow-wrap: anywhere; }
+.model-label > div:nth-child(2) { font-size: clamp(15px, 2.6vw, 19px); }
+.model-label > div:nth-child(3) { font-size: clamp(19px, 3.6vw, 27px); color: var(--accent); }
+.model-playback { display: grid; grid-template-columns: 44px 44px 44px minmax(0,1fr) auto; gap: 6px; }
+.model-scrubber { grid-column: 1 / -1; min-height: 32px; }
+.model-scrubber input { margin: 0; }
+.model-speed select { font-size: 13px; }
+#maps.is-split .model-label { max-width: calc(100% - 65px); padding: 5px 7px; }
+#maps.is-split .model-label > div { font-size: 13px; }
+#maps.is-split .model-label > div:nth-child(3) { font-size: 17px; }
+@media (max-width: 420px) { .model-label { max-width: calc(100% - 68px); padding: 6px 8px; } }
