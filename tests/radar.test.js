@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { beam, destination, findGate, inverse, slantRange } from '../radar/geometry.js';
+import { decodeGate, stormRelative } from '../radar/products.js';
+import { parseVolume } from '../radar/source.js';
+import { chooseCut } from '../radar/timeline.js';
+
+test('Level II archive index excludes metadata and unrelated stations', () => {
+  const key = '2026/11/28/KHDC/KHDC20261128_130819_V06';
+  assert.deepEqual(parseVolume(key, 'KHDC'), { key, time: Date.UTC(2026, 10, 28, 13, 8, 19) });
+  assert.equal(parseVolume(key + '_MDM', 'KHDC'), null);
+  assert.equal(parseVolume(key, 'KDGX'), null);
+});
+
+test('raw codes retain special states, and SRM projects the toward motion', () => {
+  assert.deepEqual(decodeGate(0, 2, 66), { status: 'Below threshold' });
+  assert.deepEqual(decodeGate(1, 2, 66), { status: 'Range folded' });
+  assert.deepEqual(decodeGate(126, 2, 66), { value: 30 });
+  assert.equal(stormRelative(30, 180, 0, { speed: 10, direction: 180 }), 20);
+  assert.equal(stormRelative(-5, 0, 0, { speed: 10, direction: 180 }), 5);
+});
+
+test('beam-height reference and radial coverage stay consistent with interrogation', () => {
+  const origin = [-90.4, 30.52];
+  const result = beam(100, 0.5);
+  assert.ok(result.height > 1.45 && result.height < 1.48);
+  assert.ok(Math.abs(slantRange(result.ground, 0.5) - 100) < 1e-8);
+  const target = destination(origin, 0, result.ground);
+  assert.ok(Math.abs(inverse(origin, target).distance - result.ground) < 1e-8);
+  const sweep = { origin, width: 1, rays: [{ azimuth: 0, spacing: 0.5, elevation: 0.5,
+    first: 100, step: 0.25, count: 1 }], values: new Uint16Array([155]) };
+  assert.equal(findGate(sweep, target).raw, 155);
+  assert.equal(findGate(sweep, destination(origin, 10, result.ground)), null);
+});
+
+test('matching cuts preserves product availability and explicit repeated sweep selection', () => {
+  const cuts = [{ index: 1, angle: .48, products: { REF: {} } },
+    { index: 2, angle: .45, products: { VEL: {} } }, { index: 3, angle: .49, products: { REF: {} } }];
+  assert.equal(chooseCut(cuts, 'VEL').index, 2);
+  assert.equal(chooseCut(cuts, 'REF', { index: 3, angle: 0.5 }).index, 3);
+  assert.equal(chooseCut(cuts, 'REF', { index: 9, angle: 1 }), null);
+});

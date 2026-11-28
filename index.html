@@ -1,1 +1,110 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101923"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>WxVector</title><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon.svg"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css"><link rel="stylesheet" href="./style.css"></head><body><header><strong>Wx<span>Vector</span></strong><small>RADAR / PREVIEW</small><button id="theme" aria-label="Toggle map theme">Theme</button><button id="gps">GPS</button></header><main id="map" aria-label="Weather map"></main><section id="panel"><div class="line"><strong>National reflectivity mosaic</strong><button id="refresh">Refresh</button></div><label>Radar opacity <input id="opacity" type="range" min="0" max="100" value="75"></label><div id="status" role="status">Initializing map…</div><small>IEM imagery • latest available alias; scan time not verified</small></section><script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script><script type="module" src="./app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101923">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>WxVector</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="icon" href="./icons/icon-192.png" type="image/png">
+</head>
+<body>
+  <header>
+    <a class="wordmark" href="./" aria-label="WxVector home">Wx<span>Vector</span></a>
+    <button id="mode" type="button">Models</button>
+    <button id="open-sites" type="button" aria-haspopup="dialog">U.S. mosaic</button>
+    <button id="theme" type="button" title="Switch map theme" aria-label="Switch map theme">Theme</button>
+    <button id="gps" type="button" title="Center on my location" aria-label="Center on my location">GPS</button>
+  </header>
+  <main id="maps" aria-label="Weather maps">
+    <section class="map-pane" id="pane-a">
+      <div id="map" class="map" aria-label="Primary weather map"></div>
+      <div class="pane-controls" id="controls-a" hidden>
+        <label><span class="sr-only">Primary radar product</span><select id="product-a"></select></label>
+        <label><span class="sr-only">Primary elevation sweep</span><select id="tilt-a"></select></label>
+      </div>
+      <div id="model-label-a" class="model-label" hidden></div>
+      <div id="reading-a" class="reading" hidden></div>
+    </section>
+    <section class="map-pane" id="pane-b" hidden>
+      <div id="map-b" class="map" aria-label="Secondary weather map"></div>
+      <div class="pane-controls" id="controls-b">
+        <label><span class="sr-only">Secondary radar product</span><select id="product-b"></select></label>
+        <label><span class="sr-only">Secondary elevation sweep</span><select id="tilt-b"></select></label>
+      </div>
+      <div id="model-label-b" class="model-label" hidden></div>
+      <div id="reading-b" class="reading" hidden></div>
+    </section>
+  </main>
+  <section id="panel" aria-label="Radar controls">
+    <div id="radar-status" class="status-row">
+      <div class="source-information">
+        <strong id="mode-title">National reflectivity mosaic</strong>
+        <div id="status" role="status">Initializing map…</div>
+      </div>
+      <button id="refresh" type="button">Refresh</button>
+      <button id="dual" type="button" aria-pressed="false" hidden>Split</button>
+    </div>
+    <div id="timeline" hidden>
+      <div class="playback">
+        <button id="back" type="button" aria-label="Previous frame">‹</button>
+        <button id="play" type="button" aria-label="Play loop">▶</button>
+        <button id="forward" type="button" aria-label="Next frame">›</button>
+        <label class="scrubber"><span class="sr-only">Radar frame</span><input id="frame" type="range" min="0" max="0" value="0"></label>
+        <button id="latest" type="button" aria-label="Pause and show latest scan">Latest</button>
+      </div>
+    </div>
+    <section id="model-panel" aria-label="Model forecast controls" hidden>
+      <div class="model-controls">
+        <label><span class="sr-only">Primary model</span><select id="model-a"></select></label>
+        <label><span class="sr-only">Primary forecast product</span><select id="field-a"></select></label>
+        <button id="model-refresh" type="button" aria-label="Refresh model runs">↻</button>
+      </div>
+      <div class="model-controls">
+        <label><span class="sr-only">Primary model run</span><select id="run-a"></select></label>
+        <label><span class="sr-only">Compare forecast maps</span><select id="compare"><option value="">Single map</option><option value="model">Model + model</option><option value="radar">Model + radar mosaic</option></select></label>
+      </div>
+      <div class="model-controls" id="model-b-controls" hidden>
+        <label><span class="sr-only">Comparison model</span><select id="model-b"></select></label>
+        <label><span class="sr-only">Comparison forecast product</span><select id="field-b"></select></label>
+        <label><span class="sr-only">Comparison model run</span><select id="run-b"></select></label>
+      </div>
+      <div id="forecast-status" role="status"></div>
+      <div class="playback">
+        <button id="model-back" type="button" aria-label="Previous forecast hour">‹</button>
+        <button id="model-play" type="button" aria-label="Play forecast">▶</button>
+        <button id="model-forward" type="button" aria-label="Next forecast hour">›</button>
+        <label class="scrubber"><span class="sr-only">Forecast hour</span><input id="model-frame" type="range" min="0" max="0" value="0"></label>
+        <output id="model-lead">—</output>
+      </div>
+      <details id="model-legend"><summary>Legend</summary><div id="model-legend-body"></div></details>
+    </section>
+    <details>
+      <summary>Display &amp; tools</summary>
+      <div class="options">
+        <label>Radar opacity <input id="opacity" type="range" min="0" max="100" value="75"></label>
+        <div class="native-options" id="native-options" hidden>
+          <label>Loop <select id="duration"><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option></select></label>
+          <label>Speed <select id="speed"><option value="1200">0.5×</option><option value="600">1×</option><option value="300">2×</option></select></label>
+          <button id="measure" type="button" aria-pressed="false">Measure</button>
+        </div>
+        <fieldset id="motion" hidden>
+          <legend>Storm motion toward</legend>
+          <label>° true <input id="motion-direction" type="number" min="0" max="359" step="1" placeholder="0–359"></label>
+          <label>kt <input id="motion-speed" type="number" min="0" max="200" step="1" placeholder="0–200"></label>
+        </fieldset>
+      </div>
+    </details>
+  </section>
+  <dialog id="sites" aria-labelledby="sites-title">
+    <div class="dialog-heading"><h1 id="sites-title">Radar sites</h1><form method="dialog"><button aria-label="Close radar sites">Close</button></form></div>
+    <button id="mosaic" type="button">U.S. reflectivity mosaic</button>
+    <label class="search"><span class="sr-only">Search stations by identifier or location</span><input id="site-search" type="search" placeholder="Search ID or location" autocomplete="off"></label>
+    <div id="site-results" class="site-results"></div>
+  </dialog>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
