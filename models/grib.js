@@ -35,7 +35,11 @@ export function fieldPlan(index, productKey, init, hour) {
       const valid = record.time === 'anl' ? hour === 0 : interval(record.time)?.end === Math.round(hour * 60);
       return valid && record.date === cycle && match(spec.variable, record.variable) && match(spec.level, record.level) &&
         (!spec.qualifier || match(spec.qualifier, record.qualifier)) &&
-        (!product.accumulation || / acc fcst$/.test(record.time));
+        (!product.accumulation || / acc(?: fcst)?$/.test(record.time)) &&
+        (!product.fromInit || interval(record.time)?.start===0) &&
+        (!product.accMinutes || (interval(record.time)?.start!=null && interval(record.time).end-interval(record.time).start===product.accMinutes)) &&
+        (product.statistic!=='max' || / max(?: fcst)?$/.test(record.time)) &&
+        (product.statistic!=='instant' || record.time==='anl' || /^\d+ (hour|min|day) fcst$/.test(record.time));
     });
     if (product.accumulation) candidates.sort((a, b) => interval(b.time).start - interval(a.time).start);
     if (!candidates.length) throw new Error(`${product.label} is unavailable at this forecast time`);
@@ -48,7 +52,7 @@ export function fieldPlan(index, productKey, init, hour) {
   return result;
 }
 
-const windCode = { UGRD: [2, 2], VGRD: [2, 3], VUCSH: [2, 192], VVCSH: [2, 193] };
+const windCode = { UGRD: [2, 2], VGRD: [2, 3], VUCSH: [2, 15], VVCSH: [2, 16] };
 
 function unpack(buffer, record, init) {
   const messages = splitMessages(new Uint8Array(buffer));

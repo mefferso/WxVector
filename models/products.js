@@ -11,6 +11,8 @@ const scale = {
   updraft: [[0,'#344665'],[25,'#1385ff'],[50,'#00cbe8'],[75,'#00cb45'],[100,'#a9ef00'],[150,'#ffee00'],[200,'#ff8b00'],[250,'#ff2727'],[350,'#d000cc'],[500,'#ffceff']],
   pressure: [[970,'#a224df'],[985,'#225bf3'],[1000,'#00c8e8'],[1010,'#00b858'],[1020,'#bde923'],[1030,'#ffdc00'],[1040,'#ff7e00'],[1060,'#e72a70']],
   heights: [[4900,'#a825e2'],[5200,'#2666ee'],[5450,'#00c5dd'],[5650,'#00bc63'],[5800,'#d1ea00'],[5950,'#ff8d00'],[6100,'#eb227b']],
+  moisture: [[0,'#684832'],[0.5,'#bd8c52'],[1,'#e5dc56'],[1.5,'#31cb63'],[2,'#00c9e8'],[2.5,'#635dff'],[3,'#f02cd6']],
+  echoTop: [[0,'#344767'],[10,'#1685ff'],[20,'#00c9e8'],[30,'#00c64e'],[40,'#e8e900'],[50,'#ff6b00'],[60,'#e328b1'],[70,'#fff0ff']],
   probability: [[0,'#303e61'],[5,'#296bff'],[15,'#00c3ed'],[30,'#00c34e'],[45,'#a6ed00'],[60,'#ffeb00'],[75,'#ff8d00'],[90,'#ff2929'],[100,'#e800dd']],
 };
 
@@ -38,28 +40,91 @@ export const MODEL_PRODUCTS = {
   srh1: science('0–1 km storm-relative helicity', 'm²/s²', scale.helicity, [field('HLCY', '1000-0 m above ground')], { digits: 0 }),
   srh3: science('0–3 km storm-relative helicity', 'm²/s²', scale.helicity, [field('HLCY', '3000-0 m above ground')], { digits: 0 }),
   shear: science('0–6 km bulk shear magnitude', 'kt', scale.wind, [meters('VUCSH', '0-6000'), meters('VVCSH', '0-6000')], { convert: windToKnots }),
-  uh: science('2–5 km max updraft helicity', 'm²/s²', scale.updraft, [meters('MXUPHL', '5000-2000')], { minimum: 5, digits: 0, interval: true }),
+  uh: science('2–5 km max updraft helicity', 'm²/s²', scale.updraft, [meters('MXUPHL', '5000-2000')], { minimum: 5, digits: 0, interval: true, statistic:'max' }),
   wind: science('10 m wind speed', 'kt', scale.wind, [meters('UGRD', 10), meters('VGRD', 10)], { convert: windToKnots }),
   slp: science('Mean sea-level pressure', 'hPa', scale.pressure, [field(/^(MSLMA|PRMSL|MSLET)$/, 'mean sea level')], { convert: value => value / 100 }),
   hgt: science('500 hPa geopotential height', 'gpm', scale.heights, [field('HGT', '500 mb')], { digits: 0 }),
   wind500: science('500 hPa wind speed', 'kt', scale.wind, [field('UGRD', '500 mb'), field('VGRD', '500 mb')], { convert: windToKnots }),
+  mlcin: science('90-hPa mixed-layer CIN','J/kg',scale.inhibition,[field('CIN','90-0 mb above ground')],{maximum:-1,digits:0}),
+  mu255: science('255-hPa layer CAPE','J/kg',scale.instability,[field('CAPE','255-0 mb above ground')],{minimum:25,digits:0}),
+  mu255cin: science('255-hPa layer CIN','J/kg',scale.inhibition,[field('CIN','255-0 mb above ground')],{maximum:-1,digits:0}),
+  shear1: science('0–1 km bulk shear magnitude','kt',scale.wind,[meters('VUCSH','0-1000'),meters('VVCSH','0-1000')],{convert:windToKnots}),
+  uh03: science('0–3 km max updraft helicity','m²/s²',scale.updraft,[meters('MXUPHL','3000-0')],{minimum:5,digits:0,interval:true,statistic:'max'}),
+  uhInstant: science('2–5 km instantaneous updraft helicity','m²/s²',scale.helicity,[meters('UPHL','5000-2000')],{digits:0,statistic:'instant'}),
+  ref1: science('1 km AGL reflectivity','dBZ',scale.reflectivity,[meters('REFD',1000)],{minimum:0,digits:0}),
+  ref4: science('4 km AGL reflectivity','dBZ',scale.reflectivity,[meters('REFD',4000)],{minimum:0,digits:0}),
+  maxref1: science('1 km AGL hourly max reflectivity','dBZ',scale.reflectivity,[meters('MAXREF',1000)],{minimum:0,digits:0,interval:true,statistic:'max'}),
+  echoTop: science('Echo tops','kft',scale.echoTop,[field('RETOP',/^entire atmosphere/)],{convert:value=>value/304.8,minimum:1,digits:1}),
+  vil: science('Vertically integrated liquid','kg/m²',scale.updraft,[field('VIL',/^entire atmosphere/)],{minimum:1,digits:1}),
+  hail: science('Hourly max modeled hail diameter','in',scale.precipitation,[surface('HAIL')],{convert:value=>value/0.0254,minimum:0.01,digits:2,interval:true,statistic:'max'}),
+  maxUp: science('Hourly maximum updraft velocity','m/s',scale.wind,[field('MAXUVV','100-1000 mb')],{minimum:1,interval:true,statistic:'max'}),
+  gust: science('Surface wind gust','kt',scale.wind,[surface('GUST')],{convert:windToKnots}),
+  rh2: science('2 m relative humidity','%',scale.probability,[meters('RH',2)]),
+  pwat: science('Precipitable water','in',scale.moisture,[field('PWAT',/^entire atmosphere/)],{convert:value=>value/25.4,digits:2}),
+  prate: science('Instantaneous precipitation rate','in/hr',scale.precipitation,[surface('PRATE')],{convert:value=>value*3600/25.4,minimum:0.01,digits:2,statistic:'instant'}),
+  qpf1: science('1-hour precipitation accumulation','in',scale.precipitation,[surface('APCP')],{convert:value=>value/25.4,minimum:0.01,digits:2,accumulation:true,accMinutes:60}),
+  qpfTotal: science('Run-total precipitation','in',scale.precipitation,[surface('APCP')],{convert:value=>value/25.4,minimum:0.01,digits:2,accumulation:true,fromInit:true}),
+  snowTotal: science('Run-total snowfall','in',scale.precipitation,[surface('ASNOW')],{convert:value=>value/0.0254,minimum:0.01,digits:2,accumulation:true,fromInit:true}),
   pRef: science('Neighborhood probability · REFC >40 dBZ', '%', scale.probability,
     probable('REFC', /^entire atmosphere/, /^prob >40:/), { minimum: 1, digits: 0 }),
   pCape: science('Probability · 90-hPa MLCAPE >1000 J/kg', '%', scale.probability,
     probable('CAPE', '90-0 mb above ground', /^prob >1000:/), { minimum: 1, digits: 0 }),
   pUh: science('Neighborhood probability · 2–5 km UH >75 m²/s²', '%', scale.probability,
     probable('MXUPHL', '5000-2000 m above ground', /^prob >75:/), { minimum: 1, digits: 0 }),
-  pQpf: science('Neighborhood probability · QPF >1 in', '%', scale.probability,
-    probable('APCP', 'surface', /^prob >25\.4:/), { minimum: 1, digits: 0, accumulation: true }),
+  pQpf: science('Neighborhood probability · 1h QPF >1 in', '%', scale.probability,
+    probable('APCP', 'surface', /^prob >25\.4:/), { minimum: 1, digits: 0, accumulation: true, accMinutes:60 }),
 };
 
+// Pressure fields share the same renderer, but hourly RRFS reads the prslev file.
+const pressureKeys=['hgt','wind500'];
+const pressureHeightRanges={925:[300,1200],850:[800,2000],700:[2300,3600],250:[9500,12500]};
+for(const level of [925,850,700,500,250]){
+ const lev=level+' mb';
+ if(level!==500){
+  const [lo,hi]=pressureHeightRanges[level];
+  MODEL_PRODUCTS['hgt'+level]=science(level+' hPa geopotential height','gpm',scale.heights.map(([x,c])=>[Math.round(lo+(hi-lo)*(x-4900)/1200),c]),[field('HGT',lev)],{digits:0,pressure:true});
+  MODEL_PRODUCTS['wind'+level]=science(level+' hPa wind speed','kt',scale.wind,[field('UGRD',lev),field('VGRD',lev)],{convert:windToKnots,pressure:true});
+  pressureKeys.push('hgt'+level,'wind'+level);
+ }
+ MODEL_PRODUCTS['tmp'+level]=science(level+' hPa temperature','°F',scale.temperature,[field('TMP',lev)],{convert:kelvinToF,pressure:true});
+ MODEL_PRODUCTS['rh'+level]=science(level+' hPa relative humidity','%',scale.probability,[field('RH',lev)],{pressure:true});
+ pressureKeys.push('tmp'+level,'rh'+level);
+}
+MODEL_PRODUCTS.hgt.pressure=true;
+MODEL_PRODUCTS.wind500.pressure=true;
+MODEL_PRODUCTS.vort500=science('500 hPa absolute vorticity','10⁻⁵ s⁻¹',scale.helicity.map(([x,c])=>[x/10,c]),[field('ABSV','500 mb')],{convert:value=>value*100000,digits:1,pressure:true});
+pressureKeys.push('vort500');
+const extraProbs=[];
+function addProb(key,label,variable,level,threshold,options={}){
+ const qualifier=new RegExp('^prob >'+String(threshold).replaceAll('.','\\.')+':');
+ MODEL_PRODUCTS[key]=science(label,'%',scale.probability,probable(variable,level,qualifier),{minimum:1,digits:0,...options});
+ extraProbs.push(key);
+}
+for(const threshold of [30,50])addProb('pRef'+threshold,'Neighborhood probability · REFC >'+threshold+' dBZ','REFC',/^entire atmosphere/,threshold);
+for(const threshold of [25,150])addProb('pUh'+threshold,'Neighborhood probability · 2–5 km UH >'+threshold+' m²/s²','MXUPHL','5000-2000 m above ground',threshold);
+for(const threshold of [500,1500,2000,3000])addProb('pCape'+threshold,'Probability · 90-hPa MLCAPE >'+threshold+' J/kg','CAPE','90-0 mb above ground',threshold);
+for(const threshold of [100,200,400])addProb('pSrh'+threshold,'Probability · 0–3 km SRH >'+threshold+' m²/s²','HLCY','3000-0 m above ground',threshold);
+addProb('pPwat50','Probability · PWAT >50 mm (~1.97 in)','PWAT',/^entire atmosphere/,50);
+addProb('pQpfHalf','Neighborhood probability · 1h QPF >0.5 in','APCP','surface',12.7,{accumulation:true,accMinutes:60});
+addProb('pQpf2','Neighborhood probability · 1h QPF >2 in','APCP','surface',50.8,{accumulation:true,accMinutes:60});
 export const FIELDS = {
   HRRR: ['ref', 'iemRef', 'iemType', 'qpf', 'cape', 'cin', 'mlcape', 'srh1', 'srh3', 'shear', 'uh', 'temp', 'dew', 'wind', 'slp', 'hgt', 'wind500'],
+  RRFSH: ['ref','ref1','ref4','maxref1','echoTop','vil','qpf1','qpfTotal','prate','pwat','cape','cin','mlcape','mlcin','mu255','mu255cin','srh1','srh3','shear','shear1','uh','uh03','uhInstant','hail','maxUp','temp','dew','rh2','wind','gust','slp','snowTotal',...pressureKeys],
   RRFS: ['ref', 'qpf', 'temp', 'dew', 'wind', 'slp'],
-  REFS: ['pRef', 'pCape', 'pUh', 'pQpf'],
+  REFS: ['pRef', 'pCape', 'pUh', 'pQpf',...extraProbs],
   GFS: ['ref', 'qpf', 'cape', 'cin', 'srh3', 'temp', 'dew', 'wind', 'slp', 'hgt', 'wind500'],
 };
 
+export function productCategory(key){
+ const product=MODEL_PRODUCTS[key];
+ if(product.pressure)return 'Upper air';
+ if(key.startsWith('p')&&product.unit==='%')return key.startsWith('pCape')?'Instability probabilities':key.startsWith('pUh')||key.startsWith('pSrh')?'Severe probabilities':'Precipitation and reflectivity probabilities';
+ if(['ref','ref1','ref4','maxref1','echoTop','vil','iemRef','iemType'].includes(key))return 'Simulated radar';
+ if(['qpf','qpf1','qpfTotal','prate','pwat','snowTotal'].includes(key))return 'Precipitation and moisture';
+ if(['cape','cin','mlcape','mlcin','mu255','mu255cin'].includes(key))return 'Instability';
+ if(['srh1','srh3','shear','shear1','uh','uh03','uhInstant','hail','maxUp'].includes(key))return 'Severe weather';
+ return 'Surface';
+}
 export function colorTable(product, bytes = 256) {
   const { stops } = product;
   const colors = stops.map(([value, hex]) => [value, [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))]);
@@ -100,7 +165,7 @@ export function paletteLegend(product, compact=false) {
     const k=(i+1)*4;
     return 'rgb('+table[k]+','+table[k+1]+','+table[k+2]+') '+(i/254*100)+'%';
   });
-  const ticks=ticksByScale.get(product.stops) || [lo,(lo+hi)/2,hi];
+  const ticks=ticksByScale.get(product.stops) || [lo,Number(((lo+hi)/2).toPrecision(4)),hi];
   const chosen=compact ? ticks.filter((_,i)=>i===0||i===ticks.length-1||(i%2===0&&i<ticks.length-2)) : ticks;
   return {background:'linear-gradient(90deg,'+stops.join(',')+')',ticks:chosen.map(value=>({value,position:(value-lo)/(hi-lo)*100}))};
 }

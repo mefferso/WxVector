@@ -1,5 +1,5 @@
-import { FIELDS, MODEL_PRODUCTS, paletteLegend, smoothingEnabled } from './products.js';
-import { MODELS, discoverRuns, iemRun, listForecast } from './source.js';
+import { FIELDS, MODEL_PRODUCTS, paletteLegend, smoothingEnabled, productCategory } from './products.js';
+import { MODELS, discoverRuns, iemRun, listForecast, modelLabel, feedType } from './source.js';
 import { ForecastCache, forecastKey } from './cache.js';
 import { modelSampleText } from './sample.js';
 import { chooseLoopFrames, frameBytes, loopBytes, autoWindow } from './loop.js';
@@ -34,7 +34,7 @@ export function createModelViewer(hooks) {
   let favoriteCache=hooks.read('favorite-cache',true)!==false;
   let diskEnabled=hooks.read('disk-cache',true)!==false;
   let trackSignature='', prefetchFailures=new Map();
-  const quickDefaults={HRRR:['ref','mlcape','srh1','uh','qpf'],RRFS:['ref','qpf','temp','dew','wind'],REFS:['pRef','pCape','pUh','pQpf'],GFS:['ref','cape','srh3','qpf','temp']};
+  const quickDefaults={HRRR:['ref','mlcape','srh1','uh','qpf'],RRFSH:['ref','mlcape','srh1','uh','qpf1'],RRFS:['ref','qpf','temp','dew','wind'],REFS:['pRef','pCape','pUh','pQpf'],GFS:['ref','cape','srh3','qpf','temp']};
   const panes = Object.fromEntries(['a', 'b'].map(slot => {
     const saved = hooks.read(`model-${slot}`, {});
     const model = Object.hasOwn(MODELS, saved?.model) ? saved.model : 'HRRR';
@@ -66,14 +66,16 @@ export function createModelViewer(hooks) {
 
   function refreshFieldOptions(state) {
     const select = $(`field-${state.slot}`);
-    select.replaceChildren(...FIELDS[state.model].map(key => new Option(MODEL_PRODUCTS[key].label, key)));
+    const groups=new Map();
+    for(const key of FIELDS[state.model]){const category=productCategory(key);if(!groups.has(category)){const group=document.createElement('optgroup');group.label=category;groups.set(category,group);}groups.get(category).append(new Option(MODEL_PRODUCTS[key].label,key));}
+    select.replaceChildren(...groups.values());
     select.value = state.product;
     if (state.slot === 'a') quickFields();
   }
 
   function quickFields() {
     const state = panes.a;
-    const aliases = {ref:'REF',iemRef:'REF 15m',iemType:'PType',mlcape:'MLCAPE',cape:'CAPE',srh1:'SRH',srh3:'SRH 3km',uh:'UH',qpf:'QPF',temp:'TEMP',dew:'DEW',wind:'WIND',slp:'MSLP',pRef:'P REF',pCape:'P CAPE',pUh:'P UH',pQpf:'P QPF'};
+    const aliases = {ref:'REF',iemRef:'REF 15m',iemType:'PType',mlcape:'MLCAPE',cape:'CAPE',srh1:'SRH',srh3:'SRH 3km',uh:'UH',qpf:'QPF',qpf1:'1h QPF',qpfTotal:'Total QPF',shear:'SHR6',shear1:'SHR1',mlcin:'MLCIN',temp:'TEMP',dew:'DEW',wind:'WIND',slp:'MSLP',pRef:'P REF',pCape:'P CAPE',pUh:'P UH',pQpf:'P QPF'};
     const keys = [...quickDefaults[state.model]];
     if (!keys.includes(state.product)) keys.push(state.product);
     const buttons = keys.map(key => {
@@ -135,7 +137,7 @@ export function createModelViewer(hooks) {
     $('model-lead').textContent = text;
     $('model-start').textContent = frames.length ? lead(frames[0].hour) : '—';
     $('model-end').textContent = frames.length ? lead(frames.at(-1).hour) : '—';
-    $('model-settings-title').textContent = 'Model settings · ' + panes.a.model + (panes.a.run == null ? '' : ' · ' + utc(panes.a.run));
+    $('model-settings-title').textContent = 'Model settings · ' + modelLabel(panes.a.model) + (panes.a.run == null ? '' : ' · ' + utc(panes.a.run));
     slider.setAttribute('aria-valuetext', frame ? `${text} valid ${utc(frame.valid)}` : 'No forecasts available');
     $('model-play').disabled = loading || frames.length < 2;
     $('model-back').disabled = loading || sliderIndex <= 0 || !frames.length;
@@ -177,7 +179,7 @@ export function createModelViewer(hooks) {
       item.className = 'legend-item';
       const title = document.createElement('div');
       title.className = 'legend-title';
-      title.textContent = (compare === 'model' ? (state.current?.model ?? state.model) + ' · ' : '') + (product.unit || product.label);
+      title.textContent = (compare === 'model' ? modelLabel(state.current?.model ?? state.model) + ' · ' : '') + (product.unit || product.label);
       item.append(title);
       if (product.stops) {
         const palette = paletteLegend(product,compare==='model');
@@ -208,7 +210,7 @@ export function createModelViewer(hooks) {
   }
 
   function showLoading(state, frame) {
-    if (!state.displayed) label(state.slot, `${state.model} – ${MODEL_PRODUCTS[state.product].label}\nLoading ${lead(frame.hour)}…`);
+    if (!state.displayed) label(state.slot, `${modelLabel(state.model)} – ${MODEL_PRODUCTS[state.product].label}\nLoading ${lead(frame.hour)}…`);
     if (state.slot === 'a' && $('forecast-status').dataset.state === 'error') summary('');
   }
 
@@ -231,7 +233,7 @@ export function createModelViewer(hooks) {
       state.displayed = true;
       updateLoopButton();
       updateCacheTrack();
-      label(state.slot, forecastTimeLines(state.model, product.label, init, frame.valid).join('\n'));
+      label(state.slot, forecastTimeLines(modelLabel(state.model), product.label, init, frame.valid).join('\n'));
       if (interval) $(`model-label-${state.slot}`).title = interval;
       else $(`model-label-${state.slot}`).removeAttribute('title');
       if (state.slot === 'a') summary(product.iem ? 'IEM imagery · no point values' : (interval || ''));
@@ -244,7 +246,7 @@ export function createModelViewer(hooks) {
       state.current = null;
       updateLoopButton();
       legend();
-      label(state.slot, `${state.model} · ${lead(frame.hour)} unavailable\n${error.message}`);
+      label(state.slot, `${modelLabel(state.model)} · ${lead(frame.hour)} unavailable\n${error.message}`);
       if (state.slot === 'a') summary(error.message, true);
     }
   }
@@ -256,7 +258,7 @@ export function createModelViewer(hooks) {
     const valid=()=>enabled&&!document.hidden&&!loop&&serial===selectionSerial&&state.product===product&&state.run===run&&state.model===model;
     const chosen=state.frames[index];
     if(!chosen)return;
-    const possible=favoriteCache&&!playing&&compare!=='model'?quickDefaults[model].filter(key=>key!==product&&FIELDS[model].includes(key)&&!MODEL_PRODUCTS[key].iem&&(!(MODEL_PRODUCTS[key].accumulation||MODEL_PRODUCTS[key].interval)||chosen.hour>0)):[];
+    const possible=favoriteCache&&!playing&&compare!=='model'?quickDefaults[model].filter(key=>key!==product&&FIELDS[model].includes(key)&&!MODEL_PRODUCTS[key].iem&&feedType(model,key)===feedType(model,product)&&(!(MODEL_PRODUCTS[key].accumulation||MODEL_PRODUCTS[key].interval)||chosen.hour>0)):[];
     const favoriteLimit=Math.min(4,frameCapacity(current.result,profile.ram*.20));
     const favorites=possible.slice(0,favoriteLimit);
     const fieldBytes=frameBytes(current.result)-current.result.vertices.byteLength;
@@ -337,17 +339,17 @@ export function createModelViewer(hooks) {
     const prior = state.run;
     const product = MODEL_PRODUCTS[state.product];
     if (!silent) {
-      if (!state.displayed) label(state.slot, `${state.model} · Checking published runs…`);
+      if (!state.displayed) label(state.slot, `${modelLabel(state.model)} · Checking published runs…`);
       if (state.slot === 'a' && $('forecast-status').dataset.state === 'error') summary('');
     }
     try {
       const service = product.iem ? await iemRun(product.iem, controller.signal) : null;
-      const runs = service ? [service.time] : await discoverRuns(state.model, controller.signal);
+      const runs = service ? [service.time] : await discoverRuns(state.model, controller.signal, Date.now(),state.product);
       if (!runs.length) throw new Error('No recent published runs found');
       if (!enabled || serial !== state.serial) return;
       const selected = cycle ?? (state.automatic ? runs[0] : runs.includes(prior) ? prior :
         nearest(runs, prior ?? runs[0]));
-      const frames = service ? service.frames : await listForecast(state.model, selected, controller.signal);
+      const frames = service ? service.frames : await listForecast(state.model, selected, controller.signal,state.product);
       if (!enabled || serial !== state.serial) return;
       const unchanged = silent && state.run === selected && state.rawFrames.length === frames.length &&
         state.rawFrames.every((frame, i) => frame.url === frames[i].url);
@@ -377,7 +379,7 @@ export function createModelViewer(hooks) {
         if (state.slot === 'a') controls();
         hooks.paint(state.slot, null, null);
         state.displayed = false;
-        label(state.slot, `${state.model} · ${error.message}`);
+        label(state.slot, `${modelLabel(state.model)} · ${error.message}`);
       }
       if (state.slot === 'a') summary(error.message, true);
     }
@@ -464,7 +466,7 @@ export function createModelViewer(hooks) {
     while(requestedLoop().length>2&&loopBytes(state.current.result,requestedLoop().length)>profile.ram){
       $('loop-end').value=Number($('loop-end').value)-1;
     }
-    $('loop-context').textContent=state.model+' · '+MODEL_PRODUCTS[state.product].label+' · '+utc(state.run);
+    $('loop-context').textContent=modelLabel(state.model)+' · '+MODEL_PRODUCTS[state.product].label+' · '+utc(state.run);
     estimateLoop();
     $('forecast-loop-dialog').showModal();
   }
@@ -525,7 +527,7 @@ export function createModelViewer(hooks) {
 
   for (const state of Object.values(panes)) {
     const model = $(`model-${state.slot}`);
-    model.replaceChildren(...Object.keys(MODELS).map(name => new Option(name, name)));
+    model.replaceChildren(...Object.keys(MODELS).map(name => new Option(modelLabel(name), name)));
     model.value = state.model;
     model.onchange = () => {
       pause(); exitLoop();
@@ -541,12 +543,13 @@ export function createModelViewer(hooks) {
     $(`field-${state.slot}`).onchange = event => {
       pause(); exitLoop();
       ++state.render;
-      const previous = MODEL_PRODUCTS[state.product];
+      const previousKey=state.product;
+      const previous = MODEL_PRODUCTS[previousKey];
       state.product = event.target.value;
       if (state.slot === 'a') quickFields();
       preference(state);
       legend();
-      if (previous.iem || MODEL_PRODUCTS[state.product].iem) void configure(state);
+      if (previous.iem || MODEL_PRODUCTS[state.product].iem || feedType(state.model,previousKey)!==feedType(state.model,state.product)) void configure(state);
       else {
         applyProductFrames(state, panes.a.frames[sliderIndex]?.valid);
         void selectFrame(sliderIndex);

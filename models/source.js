@@ -1,17 +1,22 @@
+import { MODEL_PRODUCTS } from './products.js';
 const hourMs = 3_600_000;
 const aws = bucket => `https://${bucket}.s3.amazonaws.com/`;
 const rrfs = aws('noaa-rrfs-ops-pds');
 const iem = 'https://mesonet.agron.iastate.edu/';
 export const MODELS = {
   HRRR: { root: aws('noaa-hrrr-bdp-pds'), cycles: 1, prefix: (day, h) => `hrrr.${day}/conus/hrrr.t${h}z.wrfsfcf`, ext: '.grib2', digits: 2 },
+  RRFSH: { root: rrfs, cycles: 3, prefix: (day,h) => `rrfs.${day}/${h}/rrfs.t${h}z.2dfld.3km.f`, ext: '.conus.grib2', digits: 3 },
   RRFS: { root: rrfs, cycles: 1, prefix: (day, h) => `rrfs.${day}/${h}/rrfs.t${h}z.2dfld.3km.subh.f`, ext: '.conus.grib2', digits: 3, subhourly: true },
   REFS: { root: rrfs, cycles: 6, prefix: (day, h) => `refs.${day}/${h}/ensprod/refs.t${h}z.prob.f`, ext: '.conus.grib2', digits: 2 },
   GFS: { root: aws('noaa-gfs-bdp-pds'), cycles: 6, prefix: (day, h) => `gfs.${day}/${h}/atmos/gfs.t${h}z.pgrb2.0p25.f`, ext: '', digits: 3 },
 };
 
-export function runPrefix(model, time) {
+export const modelLabel = model => model==='RRFSH'?'RRFS Hourly':model==='RRFS'?'RRFS 15-min':model;
+export const feedType = (model,product) => model==='RRFSH'&&MODEL_PRODUCTS[product]?.pressure?'prslev':'default';
+export function runPrefix(model, time, product) {
   const date = new Date(time);
-  return MODELS[model].prefix(date.toISOString().slice(0, 10).replaceAll('-', ''), date.toISOString().slice(11, 13));
+  const prefix=MODELS[model].prefix(date.toISOString().slice(0, 10).replaceAll('-', ''), date.toISOString().slice(11, 13));
+  return feedType(model,product)==='prslev'?prefix.replace('.2dfld.','.prslev.'):prefix;
 }
 
 function withTimeout(signal, ms) {
@@ -67,13 +72,13 @@ export function frameKeys(model, prefix, objects) {
   }).sort((a, b) => a.hour - b.hour);
 }
 
-export async function discoverRuns(model, signal, now = Date.now()) {
+export async function discoverRuns(model, signal, now = Date.now(), product) {
   const period = MODELS[model].cycles * hourMs;
   const latest = Math.floor(now / period) * period;
   const count = MODELS[model].cycles === 1 ? 9 : 6;
   const times = Array.from({ length: count }, (_, i) => latest - i * period);
   const attempts = await Promise.allSettled(times.map(async time => {
-    const prefix = runPrefix(model, time);
+    const prefix = runPrefix(model, time, product);
     const inventory = await keys(model, prefix, signal, model === 'RRFS' || model === 'REFS' ? 20 : 8);
     return frameKeys(model, prefix, inventory).length ? time : null;
   }));
@@ -85,8 +90,8 @@ export async function discoverRuns(model, signal, now = Date.now()) {
   return runs;
 }
 
-export async function listForecast(model, time, signal) {
-  const prefix = runPrefix(model, time);
+export async function listForecast(model, time, signal, product) {
+  const prefix = runPrefix(model, time, product);
   return frameKeys(model, prefix, await keys(model, prefix, signal)).map(frame => ({
     ...frame, valid: time + frame.hour * hourMs, url: MODELS[model].root + frame.file,
   }));
