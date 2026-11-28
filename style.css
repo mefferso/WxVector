@@ -191,3 +191,15 @@ body.model-mode #display-tools:not([open]) { display: none; }
 .center-value { position:absolute; top:calc(50% + 23px); left:50%; transform:translateX(-50%); max-width:calc(100% - 16px); width:max-content; text-align:center; border:1px solid #40566b; border-radius:7px; padding:4px 9px; background:#101923ed; color:#e8f0fa; font-size:14px; font-weight:750; font-variant-numeric:tabular-nums; line-height:1.25; }
 body.center-sampling .reading { display:none; }
 @media(max-width:360px) { header { gap:3px; padding-inline:5px; } header button { min-width:34px; } #open-sites { max-width:100px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } }
+
+/* More legible color legend and one-tap smoothing control. */
+#model-legend { display:flex; gap:7px; align-items:center; }
+#model-legend-body { flex:1; min-width:0; }
+.legend-bar { height:10px; border:1px solid #8494a34d; border-radius:2px; }
+.legend-values { position:relative; display:block; height:14px; font-size:10px; color:#f2f5fa; font-weight:650; }
+.legend-values span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
+.legend-values span.first { transform:none; }
+.legend-values span.last { transform:translateX(-100%); }
+#model-smooth { font-size:11px; min-height:34px; border-radius:16px; padding:0 8px; background:transparent; flex:0 0 auto; }
+#model-smooth[aria-pressed="true"] { background:#20374a; color:var(--accent); border-color:var(--accent); }
+@media(max-width:360px) { .legend-values { font-size:9px; } #model-smooth { padding:0 5px; } }

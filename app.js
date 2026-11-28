@@ -5,7 +5,7 @@ import { RadarWorker } from './radar/worker-client.js';
 import { PRODUCTS, decodeGate, stormRelative } from './radar/products.js';
 import { destination, findGate, inverse } from './radar/geometry.js';
 import { loopFrames, chooseCut } from './radar/timeline.js';
-import { makePane, displayPane, setStations, setMeasurement, setLocation, setTheme, readView, syncMaps, refreshMosaic, displayModel } from './radar/maps.js';
+import { makePane, displayPane, setStations, setMeasurement, setLocation, setTheme, readView, syncMaps, refreshMosaic, displayModel, setModelAppearance } from './radar/maps.js';
 
 import { createModelViewer } from './models/viewer.js';
 
@@ -29,6 +29,7 @@ const numberPref = (key, values, fallback) => values.includes(read(key)) ? read(
 const radarProduct = (key, fallback) => Object.hasOwn(PRODUCTS, read(key)) ? read(key) : fallback;
 let theme = read('theme') === 'light' ? 'light' : 'dark';
 let opacity = Math.min(100, Math.max(0, Number(read('opacity', 75)) || 0)) / 100;
+let modelOpacity = Math.min(100,Math.max(0,Number(read('model-opacity',95)) || 0))/100;
 let stations = [];
 let modelMode = false;
 let lastRadarSite = read('site', '');
@@ -77,6 +78,7 @@ const handlers = {
 
 const a = makePane('map', theme, { center: read('center', [-90.1, 30.3]), zoom: read('zoom', 7) }, handlers);
 a.slot = 'a';
+setModelAppearance(a,{opacity:modelOpacity});
 let b;
 let gpsWatch = null, gpsGeneration = 0, gpsPosition = null;
 let centerSampling = false, sampleRAF = null;
@@ -94,6 +96,12 @@ a.map.on('sourcedata', event => {
 });
 
 el('opacity').value = Math.round(opacity * 100);
+el('model-opacity').value = Math.round(modelOpacity * 100);
+el('model-opacity').oninput = event => {
+  modelOpacity=Number(event.target.value)/100;
+  save('model-opacity',modelOpacity*100);
+  for(const pane of [a,b].filter(Boolean)) setModelAppearance(pane,{opacity:modelOpacity});
+};
 el('duration').value = numberPref('duration', [15, 30, 45], 30);
 el('speed').value = numberPref('speed', [300, 600, 1200], 600);
 const savedMotion = read('motion', {});
@@ -364,6 +372,7 @@ function updateSplit(enabled) {
   if (enabled) {
     b = makePane('map-b', theme, readView(a.map), handlers);
     b.slot = 'b';
+    setModelAppearance(b,{opacity:modelOpacity});
     bindCenterSampler(b);
     setLocation(b, gpsPosition);
     displayPane(b, { sweep: null, opacity, mosaic: false });
@@ -592,6 +601,7 @@ const paneFor = slot => slot === 'a' ? a : b;
 const models = createModelViewer({
   read,
   save,
+  smoothing: (slot,smooth) => { const pane=paneFor(slot); if(pane) setModelAppearance(pane,{smooth}); },
   paint: (slot, frame, tile) => {
     const pane = paneFor(slot);
     if (pane) displayModel(pane, frame, tile);
@@ -668,6 +678,7 @@ function switchMode(useModels) {
   el('mode').textContent = useModels ? 'Radar' : 'Models';
   el('open-sites').hidden = useModels;
   el('radar-status').hidden = useModels;
+  el('model-opacity-control').hidden = !useModels;
   if (useModels) {
     chooseSite(null);
     clearPane(a);

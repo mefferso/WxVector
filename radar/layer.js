@@ -29,12 +29,33 @@ uniform vec2 u_size;
 uniform float u_opacity;
 uniform sampler2D u_values;
 uniform sampler2D u_palette;
+uniform bool u_smooth;
 varying vec2 v_bin;
+float codeAt(vec2 ij) {
+  return texture2D(u_values, (clamp(ij, vec2(0.), u_size-1.)+0.5)/u_size).r * 255.0;
+}
 void main() {
-  float index = texture2D(u_values, (floor(v_bin) + 0.5) / u_size).r;
-  vec4 color = texture2D(u_palette, vec2((index * 255.0 + 0.5) / 256.0, 0.5));
-  if (color.a == 0.) discard;
-  gl_FragColor = vec4(color.rgb * u_opacity, u_opacity);
+  float code;
+  float coverage=1.0;
+  if (u_smooth) {
+    // Interpolate encoded scalar values BEFORE applying the palette.
+    // Code zero is a transparent/missing/thresholded cell, never a numeric zero.
+    vec2 pos=v_bin-0.5;
+    vec2 ij=floor(pos);
+    vec2 f=fract(pos);
+    vec4 c=vec4(codeAt(ij),codeAt(ij+vec2(1.,0.)),codeAt(ij+vec2(0.,1.)),codeAt(ij+vec2(1.,1.)));
+    vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);
+    vec4 valid=step(vec4(0.5),c);
+    coverage=dot(w,valid);
+    if (coverage<0.001) discard;
+    code=dot(w,c*valid)/coverage;
+  } else {
+    code=codeAt(floor(v_bin));
+    if (code<0.5) discard;
+  }
+  vec4 color=texture2D(u_palette,vec2((clamp(code,1.,255.)+0.5)/256.0,0.5));
+  float alpha=u_opacity*coverage;
+  gl_FragColor=vec4(color.rgb*alpha,alpha);
 }
 `;
 
@@ -87,6 +108,7 @@ export class RadarLayer {
     if (this.model) {
       this.palette = gl.createTexture();
       this.paletteUniform = gl.getUniformLocation(program, 'u_palette');
+      this.smoothUniform = gl.getUniformLocation(program, 'u_smooth');
     }
     this.buffer = gl.createBuffer();
     this.uploaded = null;
@@ -138,6 +160,7 @@ export class RadarLayer {
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, this.palette);
       gl.uniform1i(this.paletteUniform, 1);
+      gl.uniform1i(this.smoothUniform, this.smooth ? 1 : 0);
       gl.activeTexture(gl.TEXTURE0);
     }
     gl.uniform2f(this.size, sweep.width, sweep.height || sweep.rays.length);

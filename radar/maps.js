@@ -25,7 +25,8 @@ export function makePane(id, theme, view, handlers) {
     pane.layer = new RadarLayer(pane.opacity);
     pane.layer.setSweep(pane.sweep);
     map.addLayer(pane.layer, before);
-    pane.modelLayer = new RadarLayer(pane.opacity, true);
+    pane.modelLayer = new RadarLayer(pane.modelOpacity ?? pane.opacity, true);
+    pane.modelLayer.smooth = Boolean(pane.modelSmooth);
     map.addLayer(pane.modelLayer, before);
     restoreModel(pane);
     if (id === 'map') {
@@ -67,8 +68,8 @@ function syncStyle(pane) {
     map.setPaintProperty('mosaic', 'raster-opacity', pane.opacity);
   }
   if (pane.modelLayer && map.getLayer('model-grid')) {
-    pane.modelLayer.opacity = pane.opacity;
-    if (map.getLayer('model-tiles')) map.setPaintProperty('model-tiles', 'raster-opacity', pane.opacity);
+    pane.modelLayer.opacity = pane.modelOpacity ?? pane.opacity;
+    if (map.getLayer('model-tiles')) map.setPaintProperty('model-tiles', 'raster-opacity', pane.modelOpacity ?? pane.opacity);
   }
   if (pane.layer && map.getLayer('level2-gates')) {
     pane.layer.opacity = pane.opacity;
@@ -148,7 +149,7 @@ function restoreModel(pane) {
   if (modelTile && !map.getSource('model-tiles')) {
     map.addSource('model-tiles', { type: 'raster', tiles: [modelTile], tileSize: 256, maxzoom: 10, attribution: 'HRRR imagery: Iowa Environmental Mesonet' });
     map.addLayer({ id: 'model-tiles', source: 'model-tiles', type: 'raster', paint: {
-      'raster-opacity': pane.opacity, 'raster-resampling': 'nearest', 'raster-fade-duration': 0,
+      'raster-opacity': pane.modelOpacity ?? pane.opacity, 'raster-resampling': 'nearest', 'raster-fade-duration': 0,
     } }, 'model-grid');
   }
   pane.activeModelTile = modelTile;
@@ -157,4 +158,15 @@ function restoreModel(pane) {
 export function displayModel(pane, modelFrame, modelTile) {
   Object.assign(pane, { modelFrame, modelTile });
   restoreModel(pane);
+}
+
+export function setModelAppearance(pane, {opacity, smooth}={}) {
+  if (opacity != null) pane.modelOpacity=opacity;
+  if (smooth != null) pane.modelSmooth=smooth;
+  if (pane.modelLayer) {
+    pane.modelLayer.opacity=pane.modelOpacity ?? pane.opacity;
+    pane.modelLayer.smooth=Boolean(pane.modelSmooth);
+  }
+  if (pane.map.getLayer('model-tiles')) pane.map.setPaintProperty('model-tiles','raster-opacity',pane.modelOpacity ?? pane.opacity);
+  pane.map.triggerRepaint();
 }

@@ -1,4 +1,4 @@
-import { FIELDS, MODEL_PRODUCTS } from './products.js';
+import { FIELDS, MODEL_PRODUCTS, paletteLegend, smoothingEnabled } from './products.js';
 import { MODELS, discoverRuns, iemRun, listForecast } from './source.js';
 import { ForecastCache, forecastKey } from './cache.js';
 import { modelSampleText } from './sample.js';
@@ -13,6 +13,7 @@ const nearest = (items, time, getter = value => value) => items.reduce((best, it
 
 export function createModelViewer(hooks) {
   let cache;
+  let smoothingPreferences = hooks.read('model-smoothing',{}) || {};
   let region = hooks.read('model-region','se') === 'full' ? 'full' : 'se';
   let enabled = false;
   let compare = hooks.read('model-compare', '');
@@ -114,7 +115,28 @@ export function createModelViewer(hooks) {
     $('model-forward').disabled = sliderIndex >= frames.length - 1;
   }
 
+  function updateSmoothing() {
+    for (const state of Object.values(panes)) {
+      const model=state.current?.model ?? state.model;
+      hooks.smoothing(state.slot,smoothingEnabled(model,smoothingPreferences));
+    }
+    const state=panes.a;
+    const model=state.current?.model ?? state.model;
+    const product=MODEL_PRODUCTS[state.current?.productKey ?? state.product];
+    const button=$('model-smooth');
+    button.disabled=Boolean(product.iem);
+    button.setAttribute('aria-pressed',String(!product.iem && smoothingEnabled(model,smoothingPreferences)));
+    button.title=product.iem?'Provider imagery cannot use native smoothing':'Toggle visual interpolation for '+model+'; sampling remains native';
+  }
+  $('model-smooth').onclick=()=>{
+    const model=panes.a.current?.model ?? panes.a.model;
+    smoothingPreferences={...smoothingPreferences,[model]:!smoothingEnabled(model,smoothingPreferences)};
+    hooks.save('model-smoothing',smoothingPreferences);
+    updateSmoothing();
+  };
+
   function legend() {
+    updateSmoothing();
     const body = $('model-legend-body');
     body.replaceChildren();
     for (const state of compare === 'model' ? [panes.a, panes.b] : [panes.a]) {
@@ -126,17 +148,18 @@ export function createModelViewer(hooks) {
       title.textContent = (compare === 'model' ? (state.current?.model ?? state.model) + ' · ' : '') + (product.unit || product.label);
       item.append(title);
       if (product.stops) {
-        const low = product.stops[0][0];
-        const high = product.stops.at(-1)[0];
+        const palette = paletteLegend(product,compare==='model');
         const bar = document.createElement('div');
         bar.className = 'legend-bar';
-        const stops = product.stops.map(([value, color]) => `${color} ${100 * (value - low) / (high - low)}%`);
-        bar.style.background = `linear-gradient(90deg,${stops.join(',')})`;
-        const ticks = document.createElement('div');
-        ticks.className = 'legend-values';
-        for (const value of Array.from({length: 5}, (_,i) => Number((low+(high-low)*i/4).toPrecision(3)))) {
-          const tick = document.createElement('span');
-          tick.textContent = value;
+        bar.style.background=palette.background;
+        const ticks=document.createElement('div');
+        ticks.className='legend-values';
+        for (const {value,position} of palette.ticks) {
+          const tick=document.createElement('span');
+          tick.textContent=value;
+          tick.style.left=position+'%';
+          if(position===0) tick.className='first';
+          if(position===100) tick.className='last';
           ticks.append(tick);
         }
         item.append(bar, ticks);
@@ -168,6 +191,7 @@ export function createModelViewer(hooks) {
     try {
       const result = product.iem ? null : await cache.load(frame, productKey, init);
       if (!enabled || revision !== state.render) return;
+      hooks.smoothing(state.slot,smoothingEnabled(state.model,smoothingPreferences));
       hooks.paint(state.slot, result, product.iem ? frame.url : null);
       state.current = { result, productKey, frame, init, model: state.model };
       legend();

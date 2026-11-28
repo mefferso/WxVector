@@ -68,7 +68,7 @@
       </div>
     </div>
     <section id="model-panel" aria-label="Model forecast controls" hidden>
-      <div id="model-legend"><div id="model-legend-body"></div></div>
+      <div id="model-legend"><div id="model-legend-body"></div><button id="model-smooth" type="button" aria-pressed="false" title="Toggle visual interpolation for this model">Smooth</button></div>
       <div id="quick-fields" class="quick-fields" aria-label="Quick model products"></div>
       <div class="model-timeline-range"><span id="model-start">—</span><output id="model-lead">—</output><span id="model-end">—</span></div>
       <div class="playback model-playback">
@@ -99,6 +99,7 @@
     <details id="display-tools">
       <summary>Display &amp; tools</summary>
       <div class="options">
+        <label id="model-opacity-control" hidden>Model opacity <input id="model-opacity" type="range" min="0" max="100" value="95"></label>
         <label>Radar opacity <input id="opacity" type="range" min="0" max="100" value="75"></label>
         <div class="native-options" id="native-options" hidden>
           <label>Loop <select id="duration"><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option></select></label>
