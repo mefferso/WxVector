@@ -222,3 +222,17 @@ body.center-sampling .reading { display:none; }
 
 #cache-stats { white-space:pre-wrap; font:11px/1.5 system-ui,sans-serif; color:var(--secondary); margin:4px 0; font-variant-numeric:tabular-nums; }
 #cache-diagnostics { margin:4px 0; }
+
+/* Local credentials dialog; no token is printed in status text. */
+#open-credentials { text-align:left; width:100%; font-size:13px; min-height:40px; }
+#credentials-dialog { padding:16px; }
+#credentials-dialog p { font-size:13px; line-height:1.45; margin:9px 0; }
+#credentials-dialog a { color:var(--accent); font-size:13px; }
+.credential-field { display:grid; gap:5px; font-size:13px; }
+.credential-field input { width:100%; min-width:0; min-height:44px; box-sizing:border-box; border:1px solid var(--border); border-radius:8px; background:var(--panel); color:var(--text); padding:8px; font:16px system-ui,sans-serif; }
+.credential-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.credential-actions button { flex:1 1 auto; min-height:42px; font-size:13px; }
+#synoptic-result { min-height:1.5em; }
+#synoptic-result[data-state="success"] { color:var(--accent); }
+#synoptic-result[data-state="error"] { color:var(--text); }
+.credential-note { color:var(--secondary); }

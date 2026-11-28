@@ -105,6 +105,7 @@
     <details id="display-tools">
       <summary>Display &amp; tools</summary>
       <div class="options">
+        <button id="open-credentials" type="button" aria-haspopup="dialog">API credentials · Not configured</button>
         <label id="model-opacity-control" hidden>Model opacity <input id="model-opacity" type="range" min="0" max="100" value="95"></label>
         <label>Radar opacity <input id="opacity" type="range" min="0" max="100" value="75"></label>
         <div class="native-options" id="native-options" hidden>
@@ -127,6 +128,23 @@
     <button id="nav-obs" type="button" disabled title="Observations coming later"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h13a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h7"/></svg>Obs</button>
     <button id="nav-more" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
   </nav>
+  <dialog id="credentials-dialog" aria-labelledby="credentials-title">
+    <div class="dialog-heading"><h1 id="credentials-title">API credentials</h1><button id="credentials-close" type="button" aria-label="Close API credentials">Close</button></div>
+    <strong>Synoptic Weather API</strong>
+    <p id="synoptic-state" role="status"></p>
+    <p>Use a dedicated public API token, never your private key. Saved only in this browser's local storage.</p>
+    <label class="credential-field">Public token
+      <input id="synoptic-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste public token">
+    </label>
+    <div class="credential-actions">
+      <button id="synoptic-save" type="button">Save token</button>
+      <button id="synoptic-test" type="button">Test saved token</button>
+      <button id="synoptic-remove" type="button">Remove</button>
+    </div>
+    <p id="synoptic-result" role="status" aria-live="polite"></p>
+    <p class="credential-note">Testing makes one direct request to Synoptic for KMSY. Prefer a public-data-only token. Credentials do not sync across devices or browser profiles; clearing website data may remove them. Local storage is not an encrypted vault.</p>
+    <a href="https://customer.synopticdata.com/" target="_blank" rel="noopener noreferrer">Manage Synoptic tokens</a>
+  </dialog>
   <dialog id="forecast-loop-dialog" aria-labelledby="forecast-loop-title">
     <div class="dialog-heading"><strong id="forecast-loop-title">Preload forecast loop</strong><button id="loop-close" type="button" aria-label="Close">×</button></div>
     <p id="loop-context"></p>
