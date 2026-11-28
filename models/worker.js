@@ -3,6 +3,22 @@ import { request } from './source.js';
 
 const indexes = new Map();
 const controllers = new Map();
+const ranges = new Map();
+let rangeBytes = 0;
+const rangeLimit = 32 * 1024 * 1024;
+async function cachedRange(url, range, signal) {
+  const key = url + '|' + range;
+  if (ranges.has(key)) {
+    const hit = ranges.get(key); ranges.delete(key); ranges.set(key, hit); return hit;
+  }
+  const data = await request(url, {signal, headers:{Range:range}});
+  if (signal.aborted) throw new DOMException('Canceled','AbortError');
+  if (!ranges.has(key) && data.byteLength <= rangeLimit) {
+    ranges.set(key,data); rangeBytes += data.byteLength;
+    while(rangeBytes > rangeLimit) { const oldest=ranges.keys().next().value; rangeBytes-=ranges.get(oldest).byteLength; ranges.delete(oldest); }
+  }
+  return data;
+}
 
 async function indexFor(url, signal) {
   if (!indexes.has(url)) {
@@ -27,7 +43,7 @@ self.onmessage = async ({ data }) => {
     const requests = new Map();
     const buffers = await Promise.all(plan.map(record => {
       const range = rangeHeader(record);
-      if (!requests.has(range)) requests.set(range, request(url, { signal: controller.signal, headers: { Range: range } }));
+      if (!requests.has(range)) requests.set(range, cachedRange(url, range, controller.signal));
       return requests.get(range);
     }));
     const bytes = (await Promise.all([...requests.values()])).reduce((sum, buffer) => sum + buffer.byteLength, 0);

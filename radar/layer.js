@@ -111,7 +111,8 @@ export class RadarLayer {
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     if (this.uploaded !== sweep) {
-      gl.bufferData(gl.ARRAY_BUFFER, sweep.vertices, gl.STATIC_DRAW);
+      const sameGrid = this.model && this.uploaded && sweep.grid?.gridKey != null && this.uploaded.grid?.gridKey === sweep.grid.gridKey;
+      if (!sameGrid) gl.bufferData(gl.ARRAY_BUFFER, sweep.vertices, gl.STATIC_DRAW);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -119,7 +120,9 @@ export class RadarLayer {
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       if (this.model) {
         const channel = gl.RED || gl.LUMINANCE;
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8 || channel, sweep.width, sweep.height, 0, channel, gl.UNSIGNED_BYTE, sweep.pixels);
+        if (this.uploaded && this.uploaded.width === sweep.width && this.uploaded.height === sweep.height) {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sweep.width, sweep.height, channel, gl.UNSIGNED_BYTE, sweep.pixels);
+        } else gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8 || channel, sweep.width, sweep.height, 0, channel, gl.UNSIGNED_BYTE, sweep.pixels);
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, this.palette);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);

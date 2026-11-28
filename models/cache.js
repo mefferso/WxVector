@@ -7,6 +7,7 @@ export class ForecastCache {
     this.pending = new Map();
     this.bytes = 0;
     this.serial = 0;
+    this.maxBytes = 96 * 1024 * 1024;
     this.worker.onmessage = ({ data: { id, result, error } }) => {
       const job = [...this.pending.values()].find(item => item.id === id);
       if (!job) return;
@@ -15,7 +16,7 @@ export class ForecastCache {
       const bytes = result.values.byteLength + result.pixels.byteLength + result.vertices.byteLength;
       this.entries.set(job.key, { result, bytes });
       this.bytes += bytes;
-      while (this.bytes > 66 * 1024 * 1024 && this.entries.size > 1) {
+      while (this.bytes > this.maxBytes && this.entries.size > 1) {
         const oldest = this.entries.keys().next().value;
         this.bytes -= this.entries.get(oldest).bytes;
         this.entries.delete(oldest);

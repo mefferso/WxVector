@@ -584,6 +584,13 @@ const models = createModelViewer({
 
 function switchMode(useModels) {
   modelMode = useModels;
+  document.body.classList.toggle('model-mode', useModels);
+  el('nav-models').toggleAttribute('aria-current', useModels);
+  if (useModels) el('nav-models').setAttribute('aria-current', 'page');
+  el('nav-radar').toggleAttribute('aria-current', !useModels);
+  if (!useModels) el('nav-radar').setAttribute('aria-current', 'page');
+  el('model-settings').open = false;
+  el('display-tools').open = false;
   save('mode', useModels ? 'models' : 'radar');
   el('mode').textContent = useModels ? 'Radar' : 'Models';
   el('open-sites').hidden = useModels;
@@ -605,7 +612,21 @@ function switchMode(useModels) {
 }
 
 el('mode').onclick = () => switchMode(!modelMode);
+el('nav-models').onclick = () => { if (!modelMode) switchMode(true); };
+el('nav-radar').onclick = () => { if (modelMode) switchMode(false); };
+el('nav-more').onclick = () => {
+  const settings = el('model-settings'), tools = el('display-tools');
+  const open = modelMode ? !(settings.open || tools.open) : !tools.open;
+  if (modelMode) settings.open = open;
+  tools.open = open;
+  el('nav-more').setAttribute('aria-expanded', String(open));
+  if (open) (modelMode ? settings : tools).scrollIntoView({block:'nearest'});
+};
+for (const id of ['model-settings','display-tools']) el(id).addEventListener('toggle', () => {
+  el('nav-more').setAttribute('aria-expanded', String(el('display-tools').open || modelMode && el('model-settings').open));
+});
 if (read('mode', 'models') === 'models') switchMode(true);
+else el('nav-radar').setAttribute('aria-current','page');
 
 const catalog = fetchStations().then(items => {
   stations = items;

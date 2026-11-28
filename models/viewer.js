@@ -19,6 +19,7 @@ export function createModelViewer(hooks) {
   let playing = false;
   let timer;
   let sliderIndex = 0;
+  let scrubTimer, selectionSerial = 0;
   const panes = Object.fromEntries(['a', 'b'].map(slot => {
     const saved = hooks.read(`model-${slot}`, {});
     const model = Object.hasOwn(MODELS, saved?.model) ? saved.model : 'HRRR';
@@ -52,6 +53,31 @@ export function createModelViewer(hooks) {
     const select = $(`field-${state.slot}`);
     select.replaceChildren(...FIELDS[state.model].map(key => new Option(MODEL_PRODUCTS[key].label, key)));
     select.value = state.product;
+    if (state.slot === 'a') quickFields();
+  }
+
+  function quickFields() {
+    const state = panes.a;
+    const aliases = {ref:'REF',iemRef:'REF 15m',iemType:'PType',mlcape:'MLCAPE',cape:'CAPE',srh1:'SRH',srh3:'SRH 3km',uh:'UH',qpf:'QPF',temp:'TEMP',dew:'DEW',wind:'WIND',slp:'MSLP',pRef:'P REF',pCape:'P CAPE',pUh:'P UH',pQpf:'P QPF'};
+    const defaults = {HRRR:['ref','mlcape','srh1','uh','qpf'],RRFS:['ref','qpf','temp','dew','wind'],REFS:['pRef','pCape','pUh','pQpf'],GFS:['ref','cape','srh3','qpf','temp']};
+    const keys = [...defaults[state.model]];
+    if (!keys.includes(state.product)) keys.push(state.product);
+    const buttons = keys.map(key => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = aliases[key] || MODEL_PRODUCTS[key].label;
+      button.title = MODEL_PRODUCTS[key].label;
+      button.setAttribute('aria-pressed', String(key === state.product));
+      button.onclick = () => {
+        if (key === state.product) return;
+        const select = $('field-a'); select.value = key;
+        select.dispatchEvent(new Event('change'));
+      };
+      return button;
+    });
+    const all = document.createElement('button'); all.type='button'; all.textContent='All ›';
+    all.onclick = () => { $('model-settings').open = true; $('field-a').focus(); };
+    $('quick-fields').replaceChildren(...buttons, all);
   }
 
   function refreshRunOptions(state) {
@@ -78,6 +104,9 @@ export function createModelViewer(hooks) {
     const frame = frames[sliderIndex];
     const text = frame ? lead(frame.hour) : '—';
     $('model-lead').textContent = text;
+    $('model-start').textContent = frames.length ? lead(frames[0].hour) : '—';
+    $('model-end').textContent = frames.length ? lead(frames.at(-1).hour) : '—';
+    $('model-settings-title').textContent = 'Model settings · ' + panes.a.model + (panes.a.run == null ? '' : ' · ' + utc(panes.a.run));
     slider.setAttribute('aria-valuetext', frame ? `${text} valid ${utc(frame.valid)}` : 'No forecasts available');
     $('model-play').disabled = frames.length < 2;
     $('model-back').disabled = sliderIndex <= 0 || !frames.length;
@@ -88,11 +117,12 @@ export function createModelViewer(hooks) {
     const body = $('model-legend-body');
     body.replaceChildren();
     for (const state of compare === 'model' ? [panes.a, panes.b] : [panes.a]) {
-      const product = MODEL_PRODUCTS[state.product];
+      const product = MODEL_PRODUCTS[state.current?.productKey ?? state.product];
       const item = document.createElement('div');
       item.className = 'legend-item';
       const title = document.createElement('div');
-      title.textContent = `${state.model} · ${product.label}${product.unit ? ' (' + product.unit + ')' : ''}`;
+      title.className = 'legend-title';
+      title.textContent = (compare === 'model' ? (state.current?.model ?? state.model) + ' · ' : '') + (product.unit || product.label);
       item.append(title);
       if (product.stops) {
         const low = product.stops[0][0];
@@ -103,7 +133,7 @@ export function createModelViewer(hooks) {
         bar.style.background = `linear-gradient(90deg,${stops.join(',')})`;
         const ticks = document.createElement('div');
         ticks.className = 'legend-values';
-        for (const [value] of [product.stops[0], product.stops[Math.floor(product.stops.length / 2)], product.stops.at(-1)]) {
+        for (const value of Array.from({length: 5}, (_,i) => Number((low+(high-low)*i/4).toPrecision(3)))) {
           const tick = document.createElement('span');
           tick.textContent = value;
           ticks.append(tick);
@@ -132,42 +162,47 @@ export function createModelViewer(hooks) {
     const productKey = state.product;
     const product = MODEL_PRODUCTS[productKey];
     const init = state.run;
-    state.current = null;
     hooks.clearReading(state.slot);
     showLoading(state, frame);
     try {
       const result = product.iem ? null : await cache.load(frame, productKey, init);
       if (!enabled || revision !== state.render) return;
       hooks.paint(state.slot, result, product.iem ? frame.url : null);
-      state.current = { result, productKey, frame };
+      state.current = { result, productKey, frame, init, model: state.model };
+      legend();
       const interval = result?.interval?.replace(/ fcst$/, '');
       state.displayed = true;
       label(state.slot, forecastTimeLines(state.model, product.label, init, frame.valid).join('\n'));
       if (interval) $(`model-label-${state.slot}`).title = interval;
       else $(`model-label-${state.slot}`).removeAttribute('title');
-      if (state.slot === 'a') summary((product.iem ? 'IEM imagery · native grid values unavailable' : 'Tap the map to sample the native grid') + (interval ? ' · ' + interval : ''));
+      if (state.slot === 'a') summary(product.iem ? 'IEM imagery · no point values' : (interval || ''));
       if (result) console.debug('WxVector model frame', { model: state.model, product: productKey, hour: frame.hour,
         bytes: result.bytes, networkMs: result.networkMs, decodeMs: result.decodeMs, shape: [result.width, result.height] });
     } catch (error) {
       if (!enabled || revision !== state.render) return;
       hooks.paint(state.slot, null, null);
       state.displayed = false;
+      state.current = null;
+      legend();
       label(state.slot, `${state.model} · ${lead(frame.hour)} unavailable\n${error.message}`);
       if (state.slot === 'a') summary(error.message, true);
     }
   }
 
-  function prefetch(index) {
-    const state = panes.a;
-    const product = MODEL_PRODUCTS[state.product];
-    if (product.iem || !enabled) return;
-    for (const nearby of playing ? [index + 1, index + 2] : [index + 1, index - 1]) {
-      const frame = state.frames[nearby];
-      if (frame) void cache.load(frame, state.product, state.run).catch(() => {});
+  async function prefetch(index, serial) {
+    const state = panes.a, productKey = state.product, run = state.run;
+    if (MODEL_PRODUCTS[productKey].iem || !enabled) return;
+    // Bounded, nearest-first prefetch; stop when the user changes selection.
+    const offsets = playing ? [1,2,-1,3] : [1,-1,2,-2];
+    for (const offset of offsets) {
+      if (!enabled || serial !== selectionSerial || state.product !== productKey || state.run !== run) return;
+      const frame = state.frames[index + offset];
+      if (frame) await cache.load(frame, productKey, run).catch(() => {});
     }
   }
 
   async function selectFrame(index) {
+    const serial = ++selectionSerial;
     const { frames } = panes.a;
     if (!frames.length) {
       controls();
@@ -180,7 +215,7 @@ export function createModelViewer(hooks) {
     const chosen = frames[sliderIndex];
     const comparison = compare === 'model' ? panes.b.frames.find(frame => frame.valid === chosen.valid) : null;
     const keep = [forecastKey(chosen, panes.a.product)];
-    for (const nearby of [sliderIndex - 1, sliderIndex + 1, sliderIndex + 2]) {
+    for (const nearby of [sliderIndex - 2, sliderIndex - 1, sliderIndex + 1, sliderIndex + 2, sliderIndex + 3]) {
       if (frames[nearby]) keep.push(forecastKey(frames[nearby], panes.a.product));
     }
     if (comparison) keep.push(forecastKey(comparison, panes.b.product));
@@ -196,11 +231,12 @@ export function createModelViewer(hooks) {
       label('b', `${panes.b.model} · no forecast at ${utc(chosen.valid)} in this run`);
     }
     await Promise.all(actions);
-    if (panes.a.frames[sliderIndex] === chosen) prefetch(sliderIndex);
+    if (serial === selectionSerial && panes.a.frames[sliderIndex] === chosen) void prefetch(sliderIndex, serial);
   }
 
   async function configure(state, { preserve = true, cycle, silent = false, draw = true } = {}) {
     const serial = ++state.serial;
+    ++selectionSerial;
     state.controller?.abort();
     const controller = new AbortController();
     state.controller = controller;
@@ -257,6 +293,7 @@ export function createModelViewer(hooks) {
   function pause() {
     playing = false;
     clearTimeout(timer);
+    clearTimeout(scrubTimer);
     $('model-play').textContent = '▶';
     $('model-play').setAttribute('aria-label', 'Play forecast');
   }
@@ -288,6 +325,7 @@ export function createModelViewer(hooks) {
       ++state.render;
       const previous = MODEL_PRODUCTS[state.product];
       state.product = event.target.value;
+      if (state.slot === 'a') quickFields();
       preference(state);
       legend();
       if (previous.iem || MODEL_PRODUCTS[state.product].iem) void configure(state);
@@ -324,8 +362,8 @@ export function createModelViewer(hooks) {
     await Promise.all(active.map(pane => configure(pane, { silent, draw: false })));
     if (enabled && !playing && panes.a.frames.length) {
       const frame = panes.a.frames[sliderIndex];
-      if (!silent || panes.a.current?.frame?.valid !== frame?.valid ||
-          compare === 'model' && panes.b.current?.frame?.valid !== frame?.valid) await selectFrame(sliderIndex);
+      if (!silent || panes.a.current?.frame?.valid !== frame?.valid || panes.a.current?.init !== panes.a.run ||
+          compare === 'model' && (panes.b.current?.frame?.valid !== frame?.valid || panes.b.current?.init !== panes.b.run)) await selectFrame(sliderIndex);
     }
   }
 
@@ -333,11 +371,21 @@ export function createModelViewer(hooks) {
   $('model-speed').onchange = e => hooks.save('model-speed', e.target.value);
   $('compare').onchange = event => { pause(); void setCompare(event.target.value); };
   $('model-refresh').onclick = () => { pause(); void refresh(); };
-  $('model-frame').oninput = event => { pause(); void selectFrame(Number(event.target.value)); };
+  $('model-frame').oninput = event => {
+    pause();
+    sliderIndex = Number(event.target.value);
+    controls();
+    ++selectionSerial;
+    ++panes.a.render; ++panes.b.render;
+    // Keep the displayed frame and its metadata until a settled request is ready.
+    scrubTimer = setTimeout(() => void selectFrame(sliderIndex), 85);
+  };
+  $('model-frame').onchange = () => { clearTimeout(scrubTimer); void selectFrame(Number($('model-frame').value)); };
   $('model-back').onclick = () => { pause(); void selectFrame(sliderIndex - 1); };
   $('model-forward').onclick = () => { pause(); void selectFrame(sliderIndex + 1); };
   $('model-play').onclick = () => {
     if (playing) return pause();
+    clearTimeout(scrubTimer);
     playing = true;
     $('model-play').textContent = 'Ⅱ';
     $('model-play').setAttribute('aria-label', 'Pause forecast');
@@ -368,6 +416,7 @@ export function createModelViewer(hooks) {
     },
     close() {
       enabled = false;
+      ++selectionSerial;
       pause();
       cache?.cancelExcept();
       for (const pane of Object.values(panes)) {
