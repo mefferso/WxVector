@@ -24,13 +24,13 @@ export function setupCredentials(){
   save.onclick=()=>{
     if(!validPublicToken(input.value)){report('Enter the 32-character public token, not your private key.','error');return;}
     cancel();
-    try{saveSynopticToken(input.value);input.value='';report('Token saved on this device.','success');}
+    try{saveSynopticToken(input.value);window.dispatchEvent(new Event('wx-synoptic-changed'));input.value='';report('Token saved on this device.','success');}
     catch{report('Unable to save. Check browser storage permissions.','error');}
     refresh();
   };
   remove.onclick=()=>{
     cancel();
-    try{removeSynopticToken();input.value='';report('Saved token removed from this device.','success');}
+    try{removeSynopticToken();window.dispatchEvent(new Event('wx-synoptic-changed'));input.value='';report('Saved token removed from this device.','success');}
     catch{report('Unable to remove the token. Check browser storage settings.','error');}
     refresh();
   };

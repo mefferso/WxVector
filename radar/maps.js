@@ -51,6 +51,7 @@ export function makePane(id, theme, view, handlers) {
   });
 
   map.on('click', event => {
+    if (!handlers.isMeasuring() && handlers.observation?.(pane,event.point)) return;
     const marker = handlers.showStations() && !handlers.isMeasuring() && map.getLayer('stations') &&
       map.queryRenderedFeatures(event.point, { layers: ['stations'] })[0];
     if (marker) handlers.site(marker.properties.id);

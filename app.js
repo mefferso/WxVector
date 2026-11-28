@@ -9,6 +9,7 @@ import { makePane, displayPane, setStations, setMeasurement, setLocation, setThe
 
 import { createModelViewer } from './models/viewer.js';
 import { setupCredentials } from './obs/credentials-ui.js';
+import { createObservations } from './obs/viewer.js';
 
 const el = id => document.getElementById(id);
 const emptyReading = pane => { el(`reading-${pane.slot}`).hidden = true; };
@@ -32,7 +33,8 @@ let theme = read('theme') === 'light' ? 'light' : 'dark';
 let opacity = Math.min(100, Math.max(0, Number(read('opacity', 75)) || 0)) / 100;
 let modelOpacity = Math.min(100,Math.max(0,Number(read('model-opacity',95)) || 0))/100;
 let stations = [];
-let modelMode = false;
+let modelMode = false, obsMode = false;
+let observations;
 let lastRadarSite = read('site', '');
 const savedFavorites = read('favorites', []);
 const favorites = new Set(Array.isArray(savedFavorites) ? savedFavorites : []);
@@ -63,7 +65,8 @@ const choices = {
 
 const handlers = {
   site: id => chooseSite(stations.find(item => item.id === id)),
-  showStations: () => !modelMode,
+  showStations: () => !modelMode && !obsMode,
+  observation: (pane,point) => !centerSampling && observations?.click(pane,point),
   click: mapClick,
   isMeasuring: () => measuring,
   error: event => {
@@ -163,7 +166,7 @@ function syncFrameControls() {
 }
 
 function clearPane(pane) {
-  displayPane(pane, { sweep: null, opacity, mosaic: !modelMode && !site || modelMode && pane.slot === 'b' && el('compare').value === 'radar' });
+  displayPane(pane, { sweep: null, opacity, mosaic: !obsMode && !modelMode && !site || modelMode && pane.slot === 'b' && el('compare').value === 'radar' });
   if (!measuring) emptyReading(pane);
   scheduleCenterSample();
 }
@@ -293,6 +296,7 @@ async function renderFrame(frame) {
 }
 
 async function refreshRadar() {
+  if (obsMode) return;
   if (modelMode) {
     if (b && el('compare').value === 'radar') refreshMosaic(b);
     return;
@@ -383,7 +387,7 @@ function updateSplit(enabled) {
     b.map.remove();
     b = null;
   }
-  requestAnimationFrame(() => { a.map.resize(); b?.map.resize(); });
+  requestAnimationFrame(() => { a.map.resize(); b?.map.resize(); observations?.sync(); });
   updateMotion();
   scheduleCenterSample();
 }
@@ -412,7 +416,7 @@ function chooseSite(selected) {
   allFrames = [];
   live = true;
   worker = site ? new RadarWorker() : null;
-  if (!modelMode) {
+  if (!modelMode && !obsMode) {
     lastRadarSite = site?.id || '';
     save('site', lastRadarSite);
   }
@@ -420,7 +424,7 @@ function chooseSite(selected) {
   el('mode-title').textContent = site ? `${site.id} · ${site.name}` : 'National reflectivity mosaic';
   for (const id of ['controls-a', 'native-options', 'timeline', 'dual']) el(id).hidden = !site;
   for (const pane of [a, b].filter(Boolean)) clearPane(pane);
-  setStations(a, modelMode ? [] : stations, site?.id);
+  setStations(a, modelMode || obsMode ? [] : stations, site?.id);
   if (!site) {
     updateSplit(false);
     resetMeasure();
@@ -473,7 +477,7 @@ function resetMeasure() {
 }
 
 function mapClick(pane, target) {
-  if (centerSampling) return;
+  if (centerSampling || obsMode) return;
   if (modelMode) return models.tap(pane.slot, target);
   if (measuring) {
     if (points.length >= 2) points = [];
@@ -555,7 +559,7 @@ el('gps').onclick = () => toggleGPS(el('gps').getAttribute('aria-pressed') !== '
 el('opacity').oninput = event => {
   opacity = Number(event.target.value) / 100;
   save('opacity', opacity * 100);
-  for (const pane of [a, b].filter(Boolean)) displayPane(pane, { opacity, sweep: pane.sweep, mosaic: !modelMode && !site || modelMode && pane.slot === 'b' && el('compare').value === 'radar' });
+  for (const pane of [a, b].filter(Boolean)) displayPane(pane, { opacity, sweep: pane.sweep, mosaic: !obsMode && !modelMode && !site || modelMode && pane.slot === 'b' && el('compare').value === 'radar' });
 };
 el('dual').onclick = () => {
   updateSplit(!b);
@@ -666,21 +670,31 @@ function toggleCenterSampling(enabled) {
 }
 el('sample-center').onclick = () => toggleCenterSampling(!centerSampling);
 
-function switchMode(useModels) {
+function switchMode(useModels, useObs=false) {
+  obsMode=useObs;
   modelMode = useModels;
+  document.body.classList.toggle('obs-mode',obsMode);
+  el('nav-obs').toggleAttribute('aria-current',obsMode);
+  if(obsMode)el('nav-obs').setAttribute('aria-current','page');
+  el('sample-center').disabled=obsMode;
+  if(obsMode&&centerSampling)toggleCenterSampling(false);
   document.body.classList.toggle('model-mode', useModels);
   el('nav-models').toggleAttribute('aria-current', useModels);
   if (useModels) el('nav-models').setAttribute('aria-current', 'page');
-  el('nav-radar').toggleAttribute('aria-current', !useModels);
-  if (!useModels) el('nav-radar').setAttribute('aria-current', 'page');
+  el('nav-radar').toggleAttribute('aria-current', !useModels&&!obsMode);
+  if (!useModels&&!obsMode) el('nav-radar').setAttribute('aria-current', 'page');
   el('model-settings').open = false;
   el('display-tools').open = false;
-  save('mode', useModels ? 'models' : 'radar');
+  save('mode', obsMode?'obs':useModels ? 'models' : 'radar');
   el('mode').textContent = useModels ? 'Radar' : 'Models';
-  el('open-sites').hidden = useModels;
-  el('radar-status').hidden = useModels;
+  el('open-sites').hidden = useModels||obsMode;
+  el('radar-status').hidden = useModels||obsMode;
   el('model-opacity-control').hidden = !useModels;
-  if (useModels) {
+  if(obsMode){
+    models.close();chooseSite(null);updateSplit(false);clearPane(a);setStations(a,[],null);
+    for(const id of ['controls-a','timeline','native-options','dual'])el(id).hidden=true;
+    resetMeasure();
+  } else if (useModels) {
     chooseSite(null);
     clearPane(a);
     setStations(a, [], null);
@@ -694,12 +708,15 @@ function switchMode(useModels) {
     if (selected) chooseSite(selected);
     else void refreshRadar();
   }
+  observations?.setStandalone(obsMode);
   scheduleCenterSample();
 }
 
 el('mode').onclick = () => switchMode(!modelMode);
 el('nav-models').onclick = () => { if (!modelMode) switchMode(true); };
-el('nav-radar').onclick = () => { if (modelMode) switchMode(false); };
+el('nav-radar').onclick = () => { if (modelMode||obsMode) switchMode(false); };
+el('nav-obs').onclick = () => {if(!obsMode)switchMode(false,true);};
+observations=createObservations({panes:()=>[a,b].filter(Boolean),read,save});
 setupCredentials();
 el('nav-more').onclick = () => {
   const settings = el('model-settings'), tools = el('display-tools');
@@ -713,15 +730,16 @@ for (const id of ['model-settings','display-tools']) el(id).addEventListener('to
   el('nav-more').setAttribute('aria-expanded', String(el('display-tools').open || modelMode && el('model-settings').open));
 });
 if (read('mode', 'models') === 'models') switchMode(true);
-else el('nav-radar').setAttribute('aria-current','page');
+else if(read('mode')==='obs')switchMode(false,true);
+else {el('nav-radar').setAttribute('aria-current','page');observations.setStandalone(false);}
 if (read('gps-enabled', false)) toggleGPS(true);
-if (read('center-sampling', false)) toggleCenterSampling(true);
+if (!obsMode&&read('center-sampling', false)) toggleCenterSampling(true);
 
 const catalog = fetchStations().then(items => {
   stations = items;
-  setStations(a, modelMode ? [] : items, site?.id);
+  setStations(a, modelMode || obsMode ? [] : items, site?.id);
   const initial = stations.find(item => item.id === lastRadarSite);
-  if (!modelMode && initial) chooseSite(initial);
+  if (!modelMode && !obsMode && initial) chooseSite(initial);
   if (el('sites').open) siteResults();
 }).catch(error => console.warn('WxVector catalog:', error.message));
 

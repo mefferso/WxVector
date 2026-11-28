@@ -236,3 +236,16 @@ body.center-sampling .reading { display:none; }
 #synoptic-result[data-state="success"] { color:var(--accent); }
 #synoptic-result[data-state="error"] { color:var(--text); }
 .credential-note { color:var(--secondary); }
+
+#obs-panel { display:grid; gap:4px; border-bottom:1px solid var(--border); padding-bottom:4px; }
+.obs-row { display:flex; align-items:center; gap:6px; }
+.obs-row strong { flex:1; font-size:13px; }
+.obs-row select { flex:1; min-width:0; min-height:34px; font-size:12px; }
+#obs-refresh { min-height:32px; }
+#obs-status { font-size:11px; color:var(--secondary); min-height:1.3em; }
+#obs-live-label { position:absolute; bottom:8px; left:8px; z-index:2; pointer-events:none; background:#101923ed; color:#64d9ff; padding:4px 7px; border:1px solid #40566b; border-radius:5px; font-size:11px; font-weight:700; }
+#obs-station-values { display:grid; gap:5px; }
+#obs-station-values > div { display:grid; grid-template-columns:1fr auto; gap:2px 8px; border-bottom:1px solid var(--border); padding:6px 0; font-size:13px; }
+#obs-station-values small { grid-column:1/-1; color:var(--secondary); }
+body.obs-mode #display-tools:not([open]) { display:none; }
+body.obs-mode #sample-center { opacity:.4; }
