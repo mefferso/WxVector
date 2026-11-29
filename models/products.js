@@ -22,6 +22,9 @@ const scale = {
 
 const kelvinToF = value => value * 1.8 - 459.67;
 const windToKnots = value => value * 1.943844492;
+const windToMph = value => value * 2.2369362920544;
+// Surface winds retain the full wind color sequence over 0–75 mph.
+const surfaceWind = scale.wind.map(([value,color])=>[value*75/140,color]);
 const field = (variable, level, qualifier) => ({ variable, level, qualifier });
 const surface = variable => field(variable, 'surface');
 const meters = (variable, height) => field(variable, `${height} m above ground`);
@@ -45,7 +48,7 @@ export const MODEL_PRODUCTS = {
   srh3: science('0–3 km storm-relative helicity', 'm²/s²', scale.helicity, [field('HLCY', '3000-0 m above ground')], { digits: 0 }),
   shear: science('0–6 km bulk shear magnitude', 'kt', scale.wind, [meters('VUCSH', '0-6000'), meters('VVCSH', '0-6000')], { convert: windToKnots }),
   uh: science('2–5 km max updraft helicity', 'm²/s²', scale.updraft, [meters('MXUPHL', '5000-2000')], { minimum: 5, digits: 0, interval: true, statistic:'max' }),
-  wind: science('10 m wind speed', 'kt', scale.wind, [meters('UGRD', 10), meters('VGRD', 10)], { convert: windToKnots }),
+  wind: science('10 m wind speed', 'mph', surfaceWind, [meters('UGRD', 10), meters('VGRD', 10)], { convert: windToMph }),
   slp: science('Mean sea-level pressure', 'hPa', scale.pressure, [field(/^(MSLMA|PRMSL|MSLET)$/, 'mean sea level')], { convert: value => value / 100 }),
   hgt: science('500 hPa geopotential height', 'gpm', scale.heights, [field('HGT', '500 mb')], { digits: 0 }),
   wind500: science('500 hPa wind speed', 'kt', scale.wind, [field('UGRD', '500 mb'), field('VGRD', '500 mb')], { convert: windToKnots }),
@@ -63,7 +66,7 @@ export const MODEL_PRODUCTS = {
   vil: science('Vertically integrated liquid','kg/m²',scale.liquid,[field('VIL',/^entire atmosphere/)],{minimum:1,digits:1}),
   hail: science('Hourly max modeled hail diameter','in',scale.precipitation,[surface('HAIL')],{convert:value=>value/0.0254,minimum:0.01,digits:2,interval:true,statistic:'max'}),
   maxUp: science('Hourly maximum updraft velocity','m/s',scale.wind.map(([x,c])=>[x/2,c]),[field('MAXUVV','100-1000 mb')],{minimum:1,interval:true,statistic:'max'}),
-  gust: science('Surface wind gust','kt',scale.wind,[surface('GUST')],{convert:windToKnots}),
+  gust: science('Surface wind gust','mph',surfaceWind,[surface('GUST')],{convert:windToMph}),
   rh2: science('2 m relative humidity','%',scale.probability,[meters('RH',2)]),
   pwat: science('Precipitable water','in',scale.moisture,[field('PWAT',/^entire atmosphere/)],{convert:value=>value/25.4,digits:2}),
   prate: science('Instantaneous precipitation rate','in/hr',scale.precipitation,[surface('PRATE')],{convert:value=>value*3600/25.4,minimum:0.01,digits:2,statistic:'instant'}),
@@ -159,6 +162,7 @@ const ticksByScale = new Map([
   [scale.instability,[0,1000,2000,3000,4000,5000,6000]],
   [scale.inhibition,[-400,-300,-200,-100,0]],
   [scale.wind,[0,20,40,60,80,100,120,140]],
+  [surfaceWind,[0,15,30,45,60,75]],
   [scale.helicity,[-300,-100,100,300,500,700]],
   [scale.updraft,[0,75,150,250,350,500]],
   [scale.pressure,[970,990,1010,1030,1060]],

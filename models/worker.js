@@ -53,7 +53,7 @@ self.onmessage = async ({ data }) => {
   const start = performance.now();
   const counters={diskHits:0};
   // Bump this schema on changes to palettes, projection, conversion or grid geometry.
-  const version=['pQpf','uh','shear','dew'].includes(product)?2:1;
+  const version=['pQpf','uh','shear','dew','wind','gust'].includes(product)?2:1;
   const decodedKey='decoded:v'+version+'|'+[url,product,init,hour,region].join('|');
   try {
     if(data.profile){

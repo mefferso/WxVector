@@ -42,3 +42,20 @@ test('model smoothing defaults and explicit overrides',()=>{
  assert.equal(smoothingEnabled('GFS',{GFS:false}),false);
  assert.equal(smoothingEnabled('HRRR',{HRRR:true}),true);
 });
+
+test('surface wind and gust use the original color sequence over 0–75 mph',()=>{
+ const upper=MODEL_PRODUCTS.wind500;
+ for(const key of ['wind','gust']){
+  const p=MODEL_PRODUCTS[key];
+  assert.equal(p.unit,'mph');
+  assert.ok(Math.abs(p.convert(10)-22.369362920544)<1e-8);
+  assert.deepEqual(p.stops.map(([,c])=>c),upper.stops.map(([,c])=>c));
+  assert.equal(colorTable(p).hi,75);
+  assert.deepEqual(paletteLegend(p).ticks.map(t=>t.value),[0,15,30,45,60,75]);
+  assert.equal(paletteLegend(p,true).ticks.at(-1).value,75);
+ }
+ for(const key of ['wind500','wind250','shear','shear1']){
+  assert.equal(MODEL_PRODUCTS[key].unit,'kt');
+  assert.equal(colorTable(MODEL_PRODUCTS[key]).hi,140);
+ }
+});
