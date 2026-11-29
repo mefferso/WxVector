@@ -40,3 +40,20 @@ test('matching cuts preserves product availability and explicit repeated sweep s
   assert.equal(chooseCut(cuts, 'REF', { index: 3, angle: 0.5 }).index, 3);
   assert.equal(chooseCut(cuts, 'REF', { index: 9, angle: 1 }), null);
 });
+
+test('streamed download reports cumulative progress and assembles bytes in order', async () => {
+  const { readResponseBytes } = await import('../radar/source.js');
+  const chunks = [new Uint8Array([1, 2, 3]), new Uint8Array([4, 5]), new Uint8Array([6])];
+  let index = 0;
+  const response = {
+    headers: { get: name => name === 'content-length' ? '6' : null },
+    body: { getReader: () => ({ read: async () => index < chunks.length ? { done: false, value: chunks[index++] } : { done: true } }) },
+  };
+  const reports = [];
+  const bytes = await readResponseBytes(response, progress => reports.push(progress));
+  assert.deepEqual([...bytes], [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(reports.at(-1), { received: 6, total: 6 });
+  assert.ok(reports.every((report, i) => i === 0 || report.received >= reports[i - 1].received));
+  const fallback = { headers: { get: () => null }, body: null, arrayBuffer: async () => new Uint8Array([9, 8]).buffer };
+  assert.deepEqual([...await readResponseBytes(fallback)], [9, 8]);
+});

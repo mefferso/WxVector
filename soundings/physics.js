@@ -67,12 +67,33 @@ function mixed(rows){
 export function windProfile(levels,base){
  return levels.filter(r=>finite(r.z)&&finite(r.u)&&finite(r.v)&&r.z>=base-1).map(r=>({...r,z:r.z-base})).sort((a,b)=>a.z-b.z).filter((r,i,a)=>i===0||r.z>a[i-1].z);
 }
-export function atHeight(rows,z){
+// Surface-wind extrapolation policy (conservative, explicit):
+// Layer calculations that start at 0 m AGL (shear, SRH, Bunkers motion, and
+// everything derived from them) need a wind at the surface. When the lowest
+// valid wind observation sits slightly above the surface — the common RAOB
+// case where the surface wind itself is missing — the lowest observed wind
+// may be held constant down to 0 m, but only across a gap of at most
+// MAX_SURFACE_EXTRAPOLATION_M. The substituted value is flagged
+// (estimated: true, sourceHeight: <height of the level it came from>) so the
+// UI can disclose it. If the gap is larger, the surface wind stays missing
+// and the layer value is null — no number is fabricated. Winds are NEVER
+// extrapolated above the highest available wind observation: a request
+// above the top level always returns null.
+export const MAX_SURFACE_EXTRAPOLATION_M=250;
+export function atHeight(rows,z,surfaceEstimate=false){
+ if(!rows.length)return null;
+ if(z<rows[0].z){
+  if(!surfaceEstimate)return null;
+  if(rows[0].z-z>MAX_SURFACE_EXTRAPOLATION_M)return null;
+  return {z,u:rows[0].u,v:rows[0].v,estimated:true,sourceHeight:rows[0].z};
+ }
  for(let i=0;i<rows.length;i++){const a=rows[i];if(Math.abs(a.z-z)<1e-6)return {...a,z};const b=rows[i+1];if(b&&a.z<z&&b.z>z){const w=(z-a.z)/(b.z-a.z);return {z,u:a.u+w*(b.u-a.u),v:a.v+w*(b.v-a.v)};}}
  return null;
 }
 export function layer(rows,bottom,top){
- const a=atHeight(rows,bottom),b=atHeight(rows,top);return a&&b?[a,...rows.filter(r=>r.z>bottom&&r.z<top),b]:null;
+ // Only the bottom boundary of a surface-based layer (bottom === 0) may use
+ // the bounded surface estimate; a top boundary is never extrapolated.
+ const a=atHeight(rows,bottom,bottom===0),b=atHeight(rows,top);return a&&b?[a,...rows.filter(r=>r.z>bottom&&r.z<top),b]:null;
 }
 function mean(rows,b,t){
  const l=layer(rows,b,t);if(!l)return null;let u=0,v=0;for(let i=1;i<l.length;i++){let a=l[i-1],b=l[i],d=b.z-a.z;u+=d*(a.u+b.u)/2;v+=d*(a.v+b.v)/2;}return {u:u/(t-b),v:v/(t-b)};
@@ -124,6 +145,13 @@ function downdraftCAPE(rows){
 export function indices(levels,base){
  const rows=thermoRows(levels);const surface=rows[0];const winds=finite(base)?windProfile(levels,base):[];
  const motion=bunkers(winds);const result={winds,motion,parcels:{},shear:[1000,3000,6000].map(z=>shear(winds,0,z)),srh:[1000,3000].map(z=>srh(winds,0,z,motion?.right)),pwat:null};
+ // Disclose how the 0 m wind used by the layer calculations above was obtained:
+ // measured (lowest wind at 0 m), estimated (held from a level within the
+ // bounded extrapolation distance), or missing (gap too large; values stay null).
+ const lowestWind=winds[0];
+ result.surfaceWindEstimated=Boolean(lowestWind&&lowestWind.z>0&&lowestWind.z<=MAX_SURFACE_EXTRAPOLATION_M);
+ result.surfaceWindMissing=Boolean(lowestWind&&lowestWind.z>MAX_SURFACE_EXTRAPOLATION_M);
+ result.surfaceWindSourceHeight=lowestWind?lowestWind.z:null;
  if(rows.length<3)return result;
  const candidates=rows.filter(r=>r.p>=surface.p-300),mu=candidates.reduce((a,b)=>thetaE(a.p,a.t,a.td)>=thetaE(b.p,b.t,b.td)?a:b);
  result.parcels={SB:parcel(rows,surface),ML:parcel(rows,mixed(rows)),MU:parcel(rows,mu)};

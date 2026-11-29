@@ -46,6 +46,8 @@ let listRequest;
 let siteGeneration = 0;
 let renderGeneration = 0;
 let volumeInfo = null;
+let lastDisplayedFrame = null;
+let failedFrame = null;
 let allFrames = [];
 let frames = [];
 let current = null;
@@ -245,7 +247,13 @@ async function renderFrame(frame) {
   try {
     let meta = metadata.get(frame.key);
     if (!meta) {
-      meta = await worker.ask({ action: 'open', key: frame.key, station: site.id });
+      const onProgress = update => {
+        if (revision !== renderGeneration) return;
+        if (update.phase === 'decode') status(`Loading ${site.id} · ${clock(frame.time)} volume · decoding…`);
+        else if (update.total) status(`Loading ${site.id} · ${clock(frame.time)} volume · ${Math.min(100, Math.round(100 * update.received / update.total))}% · ${(update.received / 1048576).toFixed(1)} MiB`);
+        else status(`Loading ${site.id} · ${clock(frame.time)} volume · ${(update.received / 1048576).toFixed(1)} MiB downloaded`);
+      };
+      meta = await activeWorker.ask({ action: 'open', key: frame.key, station: site.id }, onProgress);
       if (activeWorker === worker) {
         metadata.set(frame.key, meta);
         if (metadata.size > 24) metadata.delete(metadata.keys().next().value);
@@ -271,8 +279,17 @@ async function renderFrame(frame) {
     if (revision !== renderGeneration) return;
     for (const item of loaded) {
       const { pane, product, cut, motion, sweep, message, when } = item;
-      displayPane(pane, { sweep, opacity, mosaic: false });
-      Object.assign(pane, { product, cut, motion, when });
+      if (sweep) {
+        displayPane(pane, { sweep, opacity, mosaic: false });
+        Object.assign(pane, { product, cut, motion, when });
+        pane.frameKey = frame.key;
+      } else if (pane.frameKey !== frame.key) {
+        displayPane(pane, { sweep: null, opacity, mosaic: false });
+        Object.assign(pane, { product, cut, motion, when });
+        pane.frameKey = null;
+      }
+      // No new sweep for the frame already on screen: keep the displayed
+      // sweep and its product/elevation/interrogation state untouched.
       if (!measuring) {
         emptyReading(pane);
         if (message) showReading(pane, message);
@@ -284,6 +301,9 @@ async function renderFrame(frame) {
       });
     }
     scanStatus(frame, loaded);
+    lastDisplayedFrame = frame;
+    failedFrame = null;
+    el('refresh').textContent = 'Refresh';
     scheduleCenterSample();
   } catch (error) {
     if (revision !== renderGeneration || activeWorker !== worker) return;
@@ -292,8 +312,21 @@ async function renderFrame(frame) {
       cache.clear();
       cacheBytes = 0;
     }
-    for (const pane of panes) clearPane(pane);
-    status(`${site.id} · ${error.message}`, 'error');
+    failedFrame = frame;
+    el('refresh').textContent = 'Retry';
+    if (lastDisplayedFrame) {
+      // Transient failure: keep the last successful frame on screen with its
+      // own timestamp, product, elevation and interrogation values intact,
+      // and label it stale. Refresh (now Retry) re-attempts the failed frame.
+      current = lastDisplayedFrame;
+      syncFrameControls();
+      const age = Math.max(0, Math.floor((Date.now() - lastDisplayedFrame.time) / 60_000));
+      status(`${site.id} · ${error.message} · showing last good ${clock(lastDisplayedFrame.time)} volume · ${age} min old · stale — tap Retry`, 'stale');
+      scheduleCenterSample();
+    } else {
+      for (const pane of panes) clearPane(pane);
+      status(`${site.id} · ${error.message} — tap Retry`, 'error');
+    }
   }
 }
 
@@ -326,6 +359,8 @@ async function refreshRadar() {
     if (!frames.length) {
       ++renderGeneration;
       current = null;
+      lastDisplayedFrame = null;
+      failedFrame = null;
       stopPlay();
       [a, b].filter(Boolean).forEach(clearPane);
       status(`${site.id} · No Level II volumes listed in the past 90 minutes`, 'stale');
@@ -412,6 +447,9 @@ function chooseSite(selected) {
   metadata.clear();
   site = selected || null;
   current = null;
+  lastDisplayedFrame = null;
+  failedFrame = null;
+  el('refresh').textContent = 'Refresh';
   volumeInfo = null;
   refreshFailure = '';
   frames = [];
@@ -575,7 +613,8 @@ el('dual').onclick = () => {
   void renderFrame(current);
 };
 el('refresh').onclick = () => {
-  if (site && current && el('status').dataset.state === 'error' && !refreshFailure) void renderFrame(current);
+  if (site && failedFrame) { const target = failedFrame; failedFrame = null; void renderFrame(target); }
+  else if (site && current && el('status').dataset.state === 'error' && !refreshFailure) void renderFrame(current);
   else void refreshRadar();
 };
 el('latest').onclick = () => { stopPlay(); live = true; void renderFrame(frames.at(-1)); };

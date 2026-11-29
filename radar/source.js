@@ -46,6 +46,33 @@ export async function listVolumes(id, signal, now = Date.now()) {
     .sort((a, b) => a.time - b.time);
 }
 
+// Read a fetch Response body as bytes, reporting cumulative download
+// progress ({received, total}) when the server supplied a content length.
+// Falls back to arrayBuffer() when the body is not a readable stream.
+export async function readResponseBytes(response, onProgress) {
+  const total = Number(response.headers?.get?.('content-length')) || null;
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    onProgress?.({ received: bytes.length, total: total ?? bytes.length });
+    return bytes;
+  }
+  const chunks = [];
+  let received = 0, lastReport = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.length;
+    if (received - lastReport >= 262144) { lastReport = received; onProgress?.({ received, total }); }
+  }
+  onProgress?.({ received, total: total ?? received });
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  return bytes;
+}
+
 export async function fetchStations() {
   try {
     const response = await fetch('https://api.weather.gov/radar/stations?stationType=WSR-88D', {

@@ -57,6 +57,8 @@ export function renderSounding(profile,host,table,{tab='skew',selected=new Set([
  }
  for(const [i,z] of [1,3,6].entries())rows.push(['0–'+z+' km shear',num(result.shear[i],1)+' kt']);
  for(const [i,z] of [1,3].entries())rows.push(['0–'+z+' km SRH (RM)',num(result.srh[i])+' m²/s²']);
+ if(result.surfaceWindEstimated)rows.push(['Surface wind basis','Estimated · held from '+num(result.surfaceWindSourceHeight)+' m level']);
+ else if(result.surfaceWindMissing)rows.push(['Surface wind basis','Missing · lowest wind '+num(result.surfaceWindSourceHeight)+' m AGL; shear/SRH unavailable']);
  rows.push(['PWAT (sampled column)',num(result.pwat,2)+' in'],['Effective inflow base/top',result.effective?num(result.effective.bottom)+' / '+num(result.effective.top)+' m AGL':'—'],['Effective SRH (provisional)',num(result.effective?.esrh)+' m²/s²'],['Effective bulk shear (provisional)',num(result.effective?.ebwd,1)+' kt'],['STP fixed (profile)',num(result.fixed,2)],['STP effective (provisional)',num(result.stp,2)],['SCP (provisional)',num(result.scp,2)],['DCAPE (provisional)',num(result.dcape)+' J/kg']);
  if(profile.model)rows.push(['STP fixed (native map)',num(profile.nativeFixedSTP,2)]);
  table.replaceChildren(...rows.map(([k,v])=>{const d=document.createElement('div'),a=document.createElement('span'),b=document.createElement('strong');a.textContent=k;b.textContent=v;d.append(a,b);return d;}));
