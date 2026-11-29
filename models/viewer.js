@@ -728,6 +728,11 @@ export function createModelViewer(hooks) {
       hooks.paint('b', null, null);
       hooks.compare('');
     },
+    profileSelection(model,init,hour,target){
+      if(!['HRRR','RRFSH'].includes(model)||!Number.isFinite(init)||!Number.isInteger(hour))return null;
+      cache ||= new ForecastCache(region,diskEnabled,profile);
+      return {model,init,hour,valid:init+hour*3600000,target:[...target],load:(signal,progress,planOnly=false)=>cache.sounding({model,init,hour,target:[...target],planOnly},signal,progress)};
+    },
     soundingSelection(slot,target){
       const current=panes[slot]?.current;
       if(!current||!current.result||!['HRRR','RRFSH'].includes(current.model)||!Number.isInteger(current.frame.hour))return null;
