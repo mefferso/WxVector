@@ -71,6 +71,14 @@ function finish(row,p,coords){
  }else u=v=null;
  return {p,z:value('z'),t,td,u,v};
 }
+// Bounded-concurrency pool: at most `limit` jobs in flight, results in
+// input order, abort-aware (no new jobs start after the signal fires).
+export async function runPool(items,limit,fn,signal){
+ const out=new Array(items.length);let next=0;
+ async function worker(){while(next<items.length){if(signal?.aborted)throw new DOMException('Canceled','AbortError');const i=next++;out[i]=await fn(items[i],i);}}
+ await Promise.all(Array.from({length:Math.min(limit,items.length)},worker));
+ return out;
+}
 export async function extractProfile({model,init,hour,target,signal,indexFor,rangeFor,progress=()=>{},planOnly=false,maxBytes=512*1024*1024}){
  const urls=profileURLs(model,init,hour);
  const [surface,pressure]=await Promise.all([indexFor(urls.surface,signal),indexFor(urls.pressure,signal)]);
@@ -82,20 +90,28 @@ export async function extractProfile({model,init,hour,target,signal,indexFor,ran
  for(const entries of [plan.ground,nativeFields,...plan.pressureRows.map(r=>r.records)])for(const {record,file} of Object.values(entries)){
   if(record.end===undefined||record.end<record.offset)throw Error('Unbounded GRIB record in profile; refusing full-file download');
   const key=urls[file]+'|'+rangeHeader(record);
-  if(!unique.has(key))unique.set(key,record.end-record.offset+1);
+  if(!unique.has(key))unique.set(key,{url:urls[file],range:rangeHeader(record),size:record.end-record.offset+1});
  }
- planned=[...unique.values()].reduce((a,b)=>a+b,0);
+ planned=[...unique.values()].reduce((a,b)=>a+b.size,0);
  if(planned>maxBytes)throw Error('Full profile requires '+Math.ceil(planned/1048576)+' MiB of GRIB ranges; above 512 MiB safety limit.');
  if(planOnly)return {planned,total:unique.size};
  progress({done:0,total:unique.size,planned,networkBytes:0});
- const seen=new Set();
+ // Download every unique range up front with bounded parallelism (the old
+ // path awaited each of ~206 ranges serially, level by level). Sampling and
+ // decoding then run locally in level order; all pressure levels and native
+ // geopotential heights are preserved.
+ const buffers=new Map();
+ await runPool([...unique.entries()],8,async([key,entry])=>{
+  const r=await rangeFor(entry.url,entry.range,signal);
+  buffers.set(key,r.buffer);bytes+=r.buffer.byteLength;networkBytes+=r.networkBytes||0;done++;
+  progress({done,total:unique.size,planned,networkBytes});
+ },signal);
  async function getRow(entries){
-  const out={},local=new Map();
+  const out={};
   for(const [key,{record,file}] of Object.entries(entries)){
    if(signal.aborted)throw new DOMException('Canceled','AbortError');
-   const url=urls[file],range=rangeHeader(record),id=url+'|'+range;
-   let b=local.get(id);
-   if(!b){const r=await rangeFor(url,range,signal);b=r.buffer;local.set(id,b);if(!seen.has(id)){seen.add(id);bytes+=b.byteLength;networkBytes+=r.networkBytes||0;done++;progress({done,total:unique.size,planned,networkBytes});}}
+   const id=urls[file]+'|'+rangeHeader(record),b=buffers.get(id);
+   if(!b)throw Error('Profile range missing after download');
    const hit=sampleRecord(b,record,init,target);
    if(!coords)coords=hit.coords;
    if(Math.abs(coords[0]-hit.coords[0])>0.01||Math.abs(coords[1]-hit.coords[1])>0.01)throw Error('Profile fields sample different native grid cells');

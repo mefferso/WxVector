@@ -11,6 +11,12 @@ export class ForecastCache {
     this.worker.postMessage({diskLimit:profile?.disk ?? 128*1024*1024});
     this.pending = new Map();
     this.profileJobs=new Map();
+    // Persistent cache of COMPLETED native profiles, keyed by run/lead and
+    // native grid point (plus a coarse target bucket for lookup before the
+    // exact cell is known). Survives reloads via localStorage; profiles are
+    // a few KiB of JSON each, capped at 24 entries.
+    this.profileStore=new Map();
+    try{for(const [k,v] of Object.entries(JSON.parse(localStorage.getItem('wxvector.profiles.v1')||'{}')))this.profileStore.set(k,v);}catch{}
     this.serial = 0;
     this.setDisk(diskEnabled);
     this.worker.onmessage = ({ data: { id, result, error, diskStats,profileResult,profileProgress } }) => {
@@ -51,14 +57,18 @@ export class ForecastCache {
     return promise;
   }
 
+  persistProfiles(){try{localStorage.setItem('wxvector.profiles.v1',JSON.stringify(Object.fromEntries([...this.profileStore].slice(-24))));}catch{}}
   sounding(profile,signal,progress=()=>{}){
     if(this.failure)return Promise.reject(this.failure);
     if(signal?.aborted)return Promise.reject(new DOMException('Canceled','AbortError'));
+    const bucket=[profile.model,profile.init,profile.hour,profile.target[0].toFixed(2),profile.target[1].toFixed(2)].join('|');
+    if(!profile.planOnly){const hit=this.profileStore.get(bucket);if(hit)return Promise.resolve({...hit,networkBytes:0,cachedProfile:true});}
     const id=++this.serial;
     return new Promise((resolve,reject)=>{
       const abort=()=>{this.worker.postMessage({id,cancel:true});this.profileJobs.delete(id);cleanup();reject(new DOMException('Canceled','AbortError'));};
       const cleanup=()=>signal?.removeEventListener('abort',abort);
-      this.profileJobs.set(id,{resolve,reject,progress,cleanup});
+      const storeResult=result=>{if(!profile.planOnly&&result?.coords){this.profileStore.set(bucket,result);this.profileStore.set([profile.model,profile.init,profile.hour,...result.coords].join('|'),result);while(this.profileStore.size>24)this.profileStore.delete(this.profileStore.keys().next().value);this.persistProfiles();}};
+      this.profileJobs.set(id,{resolve:r=>{storeResult(r);resolve(r);},reject,progress,cleanup});
       signal?.addEventListener('abort',abort,{once:true});
       this.worker.postMessage({id,profile});
     });

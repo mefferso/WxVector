@@ -265,8 +265,7 @@ body.obs-mode #sample-center { opacity:.4; }
 .sample-pin { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: grab; }
 .sample-pin-dot { width: 14px; height: 14px; border-radius: 50%; background: #64d9ff; border: 2px solid #101923; box-shadow: 0 0 0 1.5px #fff; }
 .sample-pin-label { background: #101923ed; border: 1px solid var(--border); color: #e8f0fa; border-radius: 6px; padding: 2px 7px; font: 700 12px system-ui, sans-serif; white-space: nowrap; }
+.sounding-source { display: flex; gap: 6px; }
+.sounding-source [aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #08131d); border-color: transparent; font-weight: 700; }
 
-body.sounding-mode #display-tools:not([open]){display:none}
-#sounding-panel{padding:.5rem 0;display:grid;gap:.4rem}
-#sounding-panel[hidden]{display:none}
-#sounding-workspace-status,#sounding-target{font-size:.8rem;color:var(--secondary);margin:0}
+.sounding-marker { background: #ffb340; color: #231600; border: 1.5px solid #101923; border-radius: 999px; padding: 3px 9px; font: 800 11px system-ui, sans-serif; letter-spacing: .04em; box-shadow: 0 1px 6px #0009; cursor: grab; }
