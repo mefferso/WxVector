@@ -139,12 +139,21 @@ export class RadarLayer {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      // MapLibre shares this context; do not inherit its texture unpack state.
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      if (gl.UNPACK_ROW_LENGTH !== undefined) {
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+      }
       if (this.model) {
         const channel = gl.RED || gl.LUMINANCE;
-        if (this.uploaded && this.uploaded.width === sweep.width && this.uploaded.height === sweep.height) {
-          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sweep.width, sweep.height, channel, gl.UNSIGNED_BYTE, sweep.pixels);
-        } else gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8 || channel, sweep.width, sweep.height, 0, channel, gl.UNSIGNED_BYTE, sweep.pixels);
+        // Redefine the scalar texture on frame changes rather than relying on
+        // the previous texture storage being valid after shared-context rendering.
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8 || channel, sweep.width, sweep.height, 0, channel, gl.UNSIGNED_BYTE, sweep.pixels);
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, this.palette);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -154,6 +163,13 @@ export class RadarLayer {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, sweep.width, sweep.rays.length, 0, gl.RGBA, gl.UNSIGNED_BYTE, sweep.pixels);
       }
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      const error = gl.getError();
+      if (error !== gl.NO_ERROR) {
+        this.uploaded = null;
+        console.error('WxVector texture upload failed', {error, model:this.model, width:sweep.width, height:sweep.height});
+        this.map.fire('error', {error:new Error('Weather texture upload failed (WebGL '+error+')')});
+        return;
+      }
       this.uploaded = sweep;
     }
     if (this.model) {
