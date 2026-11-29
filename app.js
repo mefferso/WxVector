@@ -1,8 +1,9 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { Marker } from 'maplibre-gl';
 import './style.css';
 import { fetchStations, listVolumes, SOURCE_MAX_AGE } from './radar/source.js';
 import { RadarWorker } from './radar/worker-client.js';
-import { PRODUCTS, decodeGate, stormRelative } from './radar/products.js';
+import { PRODUCTS, decodeGate, stormRelative, radarLegend } from './radar/products.js';
 import { destination, findGate, inverse } from './radar/geometry.js';
 import { loopFrames, chooseCut } from './radar/timeline.js';
 import { makePane, displayPane, setStations, setMeasurement, setLocation, setTheme, readView, syncMaps, refreshMosaic, displayModel, setModelAppearance } from './radar/maps.js';
@@ -67,11 +68,12 @@ const choices = {
   b: { product: radarProduct('product-b', 'VEL'), preferred: read('tilt-b') },
 };
 
+let suppressClickUntil = 0;
 const handlers = {
   site: id => chooseSite(stations.find(item => item.id === id)),
   showStations: () => !modelMode && !obsMode,
   observation: (pane,point) => !centerSampling && (soundings?.click(pane,point)||observations?.click(pane,point)||hazards?.click(pane,point)),
-  click: mapClick,
+  click: (pane, target) => { if (Date.now() < suppressClickUntil) return; mapClick(pane, target); },
   isMeasuring: () => measuring,
   error: event => {
     if (!modelMode && !site && event.sourceId === 'mosaic') status('IEM mosaic tiles unavailable · retrying on refresh', 'error');
@@ -92,6 +94,7 @@ let gpsWatch = null, gpsGeneration = 0, gpsPosition = null;
 let centerSampling = false, sampleRAF = null;
 displayPane(a, { sweep: null, opacity, mosaic: true });
 bindCenterSampler(a);
+bindPin(a);
 a.map.on('moveend', () => {
   const { center, zoom } = readView(a.map);
   save('center', center);
@@ -99,9 +102,29 @@ a.map.on('moveend', () => {
 });
 a.map.on('sourcedata', event => {
   if (!modelMode && !site && event.sourceId === 'mosaic' && event.isSourceLoaded && el('status').dataset.state !== 'error') {
-    status('IEM latest mosaic · composite time unavailable');
+    // IEM does not publish a composite time for these tiles; report when the
+    // tiles were actually loaded instead of implying a scan time.
+    status('IEM latest mosaic · tiles loaded ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' · composite time not provided by IEM');
   }
 });
+
+function updateRadarLegend() {
+  const box = el('radar-legend');
+  if (modelMode || obsMode || !site) { box.hidden = true; box.replaceChildren(); return; }
+  const rows = [a, b].filter(Boolean).map(pane => {
+    const spec = radarLegend(pane.product || choices[pane.slot].product);
+    const row = document.createElement('div'); row.className = 'rl-row';
+    const label = document.createElement('div'); label.className = 'rl-label';
+    label.textContent = (b ? pane.slot.toUpperCase() + ' · ' : '') + spec.label + ' (' + spec.unit + ')';
+    const bar = document.createElement('div'); bar.className = 'rl-bar'; bar.style.background = spec.gradient;
+    const ticks = document.createElement('div'); ticks.className = 'rl-ticks';
+    ticks.replaceChildren(...spec.ticks.map(value => { const s = document.createElement('span'); s.textContent = value; return s; }));
+    row.append(label, bar, ticks);
+    return row;
+  });
+  box.replaceChildren(...rows);
+  box.hidden = false;
+}
 
 el('opacity').value = Math.round(opacity * 100);
 el('model-opacity').value = Math.round(modelOpacity * 100);
@@ -227,7 +250,8 @@ function scanStatus(frame, loaded) {
   const first = loaded[0];
   const second = loaded[1];
   const scan = item => item?.when ? `${item.product} ${clock(item.when.time)}` : '';
-  const clocks = [scan(first), scan(second)].filter(Boolean).join(' / ');
+  const clocks = second ? ['A ' + scan(first), 'B ' + scan(second)].filter(text => text.trim().length > 2).join(' / ')
+    : scan(first);
   const parts = [clocks || `Volume ${clock(frame.time)}`, `${volumeAge} min old`];
   if (stale) parts.push('Stale source');
   if (volumeInfo.truncated) parts.push('Partial volume');
@@ -301,6 +325,8 @@ async function renderFrame(frame) {
       });
     }
     scanStatus(frame, loaded);
+    updateRadarLegend();
+    updatePinSamples();
     lastDisplayedFrame = frame;
     failedFrame = null;
     el('refresh').textContent = 'Refresh';
@@ -416,11 +442,13 @@ function updateSplit(enabled) {
     b.slot = 'b';
     setModelAppearance(b,{opacity:modelOpacity});
     bindCenterSampler(b);
+    bindPin(b);
     setLocation(b, gpsPosition);
     displayPane(b, { sweep: null, opacity, mosaic: false });
     unbindMaps = syncMaps(a.map, b.map);
   } else {
     unbindMaps?.();
+    removePin('b');
     b.map.remove();
     b = null;
   }
@@ -478,6 +506,7 @@ function chooseSite(selected) {
   }
   syncFrameControls();
   updateMotion();
+  updateRadarLegend();
 }
 
 function siteResults() {
@@ -658,6 +687,7 @@ const models = createModelViewer({
     const pane = paneFor(slot);
     if (pane) displayModel(pane, frame, tile);
     scheduleCenterSample();
+    updatePinSamples();
   },
   compare: mode => {
     updateSplit(Boolean(mode));
@@ -676,6 +706,62 @@ const models = createModelViewer({
     if (pane) emptyReading(pane);
   },
 });
+
+// Sampling pin (trial, item 10): press-and-hold on the map drops a draggable
+// pin that keeps sampling the displayed frame at its location — the value
+// refreshes when frames, products or sites change, unlike the one-shot tap
+// reading. Drag to move it; tap the pin to remove it. Center sampling stays
+// available alongside it for comparison.
+const pins = { a: null, b: null };
+function placePin(pane, coord) {
+  removePin(pane.slot);
+  const element = document.createElement('div');
+  element.className = 'sample-pin';
+  element.title = 'Drag to move · tap to remove';
+  const dot = document.createElement('div'); dot.className = 'sample-pin-dot';
+  const label = document.createElement('div'); label.className = 'sample-pin-label'; label.textContent = '…';
+  element.append(dot, label);
+  const marker = new Marker({ element, draggable: true }).setLngLat(coord).addTo(pane.map);
+  const pin = { marker, coord: [...coord], label };
+  pins[pane.slot] = pin;
+  marker.on('dragend', () => { pin.coord = marker.getLngLat().toArray(); updatePinSample(pane.slot); });
+  element.addEventListener('click', event => { event.stopPropagation(); suppressClickUntil = Date.now() + 500; removePin(pane.slot); });
+  updatePinSample(pane.slot);
+}
+function removePin(slot) {
+  if (pins[slot]) { pins[slot].marker.remove(); pins[slot] = null; }
+}
+function updatePinSample(slot) {
+  const pin = pins[slot];
+  if (!pin) return;
+  const pane = paneFor(slot);
+  if (!pane) return;
+  pin.label.textContent = obsMode ? 'Obs · no values' :
+    modelMode ? models.sample(slot, pin.coord, true) : radarSampleText(pane, pin.coord, true);
+}
+function updatePinSamples() { updatePinSample('a'); updatePinSample('b'); }
+function bindPin(pane) {
+  const canvas = pane.map.getCanvas();
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  let press = null;
+  canvas.addEventListener('pointerdown', event => {
+    const start = { x: event.clientX, y: event.clientY };
+    const timer = setTimeout(() => {
+      if (!press) return;
+      press = null;
+      const rect = canvas.getBoundingClientRect();
+      placePin(pane, pane.map.unproject([start.x - rect.left, start.y - rect.top]).toArray());
+      suppressClickUntil = Date.now() + 1000;
+    }, 550);
+    press = { ...start, timer };
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) { clearTimeout(press.timer); press = null; }
+  });
+  for (const name of ['pointerup', 'pointercancel']) canvas.addEventListener(name, () => {
+    if (press) { clearTimeout(press.timer); press = null; }
+  });
+}
 
 function bindCenterSampler(pane) {
   for (const event of ['move','resize','style.load']) pane.map.on(event, scheduleCenterSample);
@@ -759,6 +845,7 @@ function switchMode(useModels, useObs=false) {
     else void refreshRadar();
   }
   observations?.setStandalone(obsMode);soundings?.setActive(obsMode);
+  updateRadarLegend();
   scheduleCenterSample();
 }
 
@@ -781,6 +868,7 @@ el('nav-more').onclick = () => {
 for (const id of ['model-settings','display-tools']) el(id).addEventListener('toggle', () => {
   el('nav-more').setAttribute('aria-expanded', String(el('display-tools').open || modelMode && el('model-settings').open));
 });
+// Deliberate default (owner decision 2026-11-29): a first run opens on Models, not Radar.
 if (read('mode', 'models') === 'models') switchMode(true);
 else if(read('mode')==='obs')switchMode(false,true);
 else {el('nav-radar').setAttribute('aria-current','page');observations.setStandalone(false);}

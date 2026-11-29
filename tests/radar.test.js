@@ -57,3 +57,15 @@ test('streamed download reports cumulative progress and assembles bytes in order
   const fallback = { headers: { get: () => null }, body: null, arrayBuffer: async () => new Uint8Array([9, 8]).buffer };
   assert.deepEqual([...await readResponseBytes(fallback)], [9, 8]);
 });
+
+test('radar legend spans the product palette in its own unit', async () => {
+  const { radarLegend } = await import('../radar/products.js');
+  const ref = radarLegend('REF');
+  assert.equal(ref.unit, 'dBZ');
+  assert.deepEqual(ref.ticks, [-32, 40, 75]);
+  assert.ok(ref.gradient.startsWith('linear-gradient(90deg,#4b4758 0.0%'));
+  assert.ok(ref.gradient.includes('#eae6ff 100.0%'));
+  const srm = radarLegend('SRM');
+  assert.equal(srm.unit, 'm/s');
+  assert.deepEqual(srm.ticks, radarLegend('VEL').ticks);
+});

@@ -35,6 +35,18 @@ export function stormRelative(value, azimuth, elevation, motion) {
   return value - motion.speed * Math.cos((azimuth - motion.direction) * rad) * Math.cos(elevation * rad);
 }
 
+// CSS legend for a radar product: gradient across its fixed palette stops
+// plus first/middle/last tick values in the product's own unit.
+export function radarLegend(product) {
+  const spec = PRODUCTS[product];
+  const stops = spec.stops || PRODUCTS.VEL.stops;
+  const lo = stops[0][0], hi = stops.at(-1)[0];
+  const gradient = 'linear-gradient(90deg,' + stops.map(([value, color]) =>
+    color + ' ' + ((value - lo) / (hi - lo) * 100).toFixed(1) + '%').join(',') + ')';
+  return { gradient, label: spec.name, unit: spec.unit,
+    ticks: [lo, stops[Math.floor(stops.length / 2)][0], hi] };
+}
+
 export function colorsFor(product) {
   return (PRODUCTS[product].stops || PRODUCTS.VEL.stops).map(([value, color]) => [
     value, [1, 3, 5].map(offset => parseInt(color.slice(offset, offset + 2), 16)),

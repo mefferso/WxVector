@@ -1,5 +1,6 @@
 # WxVector requirements
 Budget: $0 recurring costs. Priority: numerical weather prediction visualization with integrated observed radar. Independent, mobile-first interface for professional weather workflows. iPhone first, iPad/desktop, US initially.
+Default view decision (owner, 2026-11-29): the app opens on Models. This supersedes the original radar-first framing — the owner's primary radar app remains RadarScope, and WxVector's differentiator is the model viewer; Radar stays a first-class section one tap away. First-run model coverage defaults to the central Gulf Coast region and the Performance cache profile.
 ## Selected scope
 - Radar data: single-site NEXRAD, super-resolution Level II, Level III, national mosaic, TDWR.
 - Products: REF, VEL, SRM, CC, echo tops, VIL/VIL density, MRMS 1/3/6/12/24-hour rainfall.

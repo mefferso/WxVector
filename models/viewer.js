@@ -137,7 +137,7 @@ export function createModelViewer(hooks) {
     slider.disabled = loading || frames.length < 2;
     const frame = frames[sliderIndex];
     const text = frame ? lead(frame.hour) : '—';
-    $('model-lead').textContent = text;
+    $('model-lead').textContent = frame && frames.length > 1 ? text + ' of ' + lead(frames.at(-1).hour) : text;
     $('model-start').textContent = frames.length ? lead(frames[0].hour) : '—';
     $('model-end').textContent = frames.length ? lead(frames.at(-1).hour) : '—';
     $('model-settings-title').textContent = 'Model settings · ' + modelLabel(panes.a.model) + (panes.a.run == null ? '' : ' · ' + utc(panes.a.run));
@@ -421,7 +421,7 @@ export function createModelViewer(hooks) {
       button.textContent='Exit loop · '+loop.frames.length+(loop.frames.length<loop.total?'/'+loop.total:'');
       button.title=loop.notice || 'All loop frames held in memory; tap to exit';
     }else{
-      button.textContent='Fcst loop';
+      button.textContent='Loop preload';
       button.title=loopNotice || (compare==='model'?'Select single map or model + radar to preload':MODEL_PRODUCTS[panes.a.product].iem?'Provider raster imagery is not supported by native loop preload':'Preload a forecast loop');
     }
   }
