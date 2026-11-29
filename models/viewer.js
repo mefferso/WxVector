@@ -729,6 +729,15 @@ export function createModelViewer(hooks) {
       hooks.paint('b', null, null);
       hooks.compare('');
     },
+    profileSelection(model,init,hour,target){
+      if(!['HRRR','RRFSH'].includes(model)||!Number.isFinite(init)||!Number.isInteger(hour))return null;
+      cache ||= new ForecastCache(region,diskEnabled,profile);
+      const request={model,init,hour,target:[...target]};
+      return {model,init,hour,valid:init+hour*3600000,target:[...target],load:(signal,progress,planOnly=false)=>cache.sounding({model,init,hour,target:[...target],planOnly},signal,progress),
+        loadFast:(signal)=>loadOMProfile(request,signal),
+        loadFastAt:(h,signal)=>loadOMProfile({...request,hour:h},signal),
+        fastHourList:async(signal)=>{const {data}=await fetchOMRun(request,signal);return (data.hourly?.time||[]).map(t=>Math.round((Date.parse(t.endsWith('Z')?t:t+'Z')-init)/3600000)).filter(h=>Number.isInteger(h)&&h>=0);}};
+    },
     soundingSelection(slot,target){
       const current=panes[slot]?.current;
       if(!current||!current.result||!['HRRR','RRFSH'].includes(current.model)&&!OM_MODELS[current.model]||!Number.isInteger(current.frame.hour))return null;
@@ -736,7 +745,7 @@ export function createModelViewer(hooks) {
       return {model:current.model,init:current.init,hour:current.frame.hour,valid:current.frame.valid,target:[...target],
         load:(signal,progress,planOnly=false)=>cache.sounding({...request,planOnly},signal,progress),
         loadFast:OM_MODELS[current.model]?(signal)=>loadOMProfile(request,signal):null,
-        loadFastAt:OM_MODELS[current.model]?(hour,signal)=>loadOMProfile({...request,hour},signal):null,
+        loadFastAt:OM_MODELS[current.model]?(h,signal)=>loadOMProfile({...request,hour:h},signal):null,
         fastHourList:OM_MODELS[current.model]?async(signal)=>{const {data}=await fetchOMRun(request,signal);return (data.hourly?.time||[]).map(t=>Math.round((Date.parse(t.endsWith('Z')?t:t+'Z')-current.init)/3600000)).filter(h=>Number.isInteger(h)&&h>=0);}:null};
     },
     sample(slot, target, compact = false) {

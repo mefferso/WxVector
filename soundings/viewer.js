@@ -1,10 +1,11 @@
 import {CATALOG,cycles,getJSON,getRaob,parseCatalog} from './source.js';
 import {renderSounding} from './chart.js';
+import {discoverRuns,listForecast} from '../models/source.js';
 import {indices} from './physics.js';
 const empty={type:'FeatureCollection',features:[]};
-export function createSoundings({panes,read,save}){
+export function createSoundings({panes,read,save,modelSelection}){
  const el=id=>document.getElementById(id),dialog=el('sounding-dialog'),host=el('sounding-chart'),table=el('sounding-indices');
- let visible=read('raob-enabled',false)===true,active=false,catalog=null,catalogTask=null,request=null,serial=0,selectedStation=null,profile=null,tab='skew',zoom=1;
+ let visible=read('raob-enabled',false)===true,active=false,workspace=false,catalog=null,catalogTask=null,request=null,serial=0,selectedStation=null,profile=null,tab='skew',zoom=1;
  let selected=new Set(['SB','ML','MU']);const bound=new WeakSet(),cache=new Map();
  let profileSource=read('sounding-source','fast'),currentSelection=null;
  function draw(){
@@ -15,11 +16,11 @@ export function createSoundings({panes,read,save}){
     m.addSource('raob-sites',{type:'geojson',data:empty,attribution:'Upper air: Iowa Environmental Mesonet'});
     m.addLayer({id:'raob-sites',type:'circle',source:'raob-sites',paint:{'circle-radius':7,'circle-color':'#aa7dff','circle-stroke-width':2,'circle-stroke-color':'#fff'}});
    }
-   m.getSource('raob-sites')?.setData(visible&&active?catalog||empty:empty);
+   m.getSource('raob-sites')?.setData((workspace||visible)&&active?catalog||empty:empty);
   }
  }
  async function loadCatalog(){
-  if(catalog||catalogTask||!active||!visible)return;
+  if(catalog||catalogTask||!active||(!workspace&&!visible))return;
   const c=new AbortController();catalogTask=c;const timer=setTimeout(()=>c.abort(),15000);
   try{const r=await getJSON(CATALOG,c.signal);catalog=parseCatalog(r.data);el('raob-status').textContent=catalog.features.length+' US upper-air sites · '+Math.round(r.bytes/1024)+' KiB catalog';}
   catch{el('raob-status').textContent='RAOB station catalog unavailable';}
@@ -117,8 +118,8 @@ export function createSoundings({panes,read,save}){
  }
  el('sounding-src-fast').onclick=()=>{if(profileSource!=='fast'){profileSource='fast';save('sounding-source','fast');syncSourceButtons();if(currentSelection)void openModel(currentSelection);}};
  el('sounding-src-native').onclick=()=>{if(profileSource!=='native'){profileSource='native';save('sounding-source','native');syncSourceButtons();if(currentSelection)void openModel(currentSelection);}};
- return {openModel,setActive(v){active=v;sync();},sync,click(pane,point){
-  if(!visible||!active||!pane.map.getLayer('raob-sites'))return false;
+ return {openModel,selectTarget,setActive(v,w=false){active=v||w;workspace=w;sync();if(w)void inventoryLoad();else{++inventorySerial;inventory?.abort();inventory=null;}},sync,click(pane,point){
+  if((!visible&&!workspace)||!active||!pane.map.getLayer('raob-sites'))return false;
   const f=pane.map.queryRenderedFeatures([[point.x-10,point.y-10],[point.x+10,point.y+10]],{layers:['raob-sites']})[0];if(!f)return false;open(f.properties);return true;
  }};
 }
