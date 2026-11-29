@@ -361,7 +361,7 @@ function switchMode(mode) {
   observations?.setStandalone(obsMode);
   soundings?.setActive(obsMode,soundingMode);
   if (soundingMarker) soundingMarker.getElement().style.display = (modelMode || soundingMode) ? '' : 'none';
-  if(soundingMode)soundings.selectTarget(a.map.getCenter().toArray());
+  if(soundingMode){const target=soundingMarker?.getLngLat().toArray()||a.map.getCenter().toArray();soundings.selectTarget(target);placeSoundingMarker(target);}
   scheduleCenterSample();
 }
 for(const mode of ['models','obs','soundings'])el('nav-'+mode).onclick=()=>{if(el('nav-'+mode).getAttribute('aria-current')!=='page')switchMode(mode);};

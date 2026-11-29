@@ -118,6 +118,17 @@ export function createSoundings({panes,read,save,modelSelection}){
  }
  el('sounding-src-fast').onclick=()=>{if(profileSource!=='fast'){profileSource='fast';save('sounding-source','fast');syncSourceButtons();if(currentSelection)void openModel(currentSelection);}};
  el('sounding-src-native').onclick=()=>{if(profileSource!=='native'){profileSource='native';save('sounding-source','native');syncSourceButtons();if(currentSelection)void openModel(currentSelection);}};
+ let target=null,inventory=null,inventorySerial=0;
+ const modelEl=el('sounding-model'),runEl=el('sounding-run'),hourEl=el('sounding-hour'),openButton=el('sounding-open-forecast'),workStatus=el('sounding-workspace-status');
+ modelEl.value=read('sounding-workspace-model','HRRR');if(!modelEl.value)modelEl.value='HRRR';
+ function selectTarget(coord){target=[...coord];el('sounding-target').textContent=target[1].toFixed(3)+'°, '+target[0].toFixed(3)+'°';updateReady();}
+ function updateReady(){openButton.disabled=!workspace||!target||!runEl.value||hourEl.value==='';}
+ async function inventoryLoad(refreshRuns=true){
+  inventory?.abort();const c=new AbortController();inventory=c;const n=++inventorySerial;hourEl.replaceChildren();openButton.disabled=true;workStatus.textContent='Checking published forecast profiles…';
+  try{const model=modelEl.value;if(refreshRuns){const runs=await discoverRuns(model,c.signal,Date.now(),'temp');if(n!==inventorySerial)return;runEl.replaceChildren(...runs.map(t=>new Option(new Date(t).toISOString().slice(5,16).replace('T',' ')+'Z',String(t))));}if(!runEl.value)throw Error('No published runs');const frames=await listForecast(model,Number(runEl.value),c.signal,'temp');if(n!==inventorySerial)return;hourEl.replaceChildren(...frames.filter(f=>Number.isInteger(f.hour)).map(f=>new Option('F'+String(f.hour).padStart(2,'0')+' · '+new Date(f.valid).toISOString().slice(5,16).replace('T',' ')+'Z',String(f.hour))));workStatus.textContent=hourEl.options.length?'Select a location, run and forecast hour. Full profiles may require substantial downloads.':'No published forecast hours';updateReady();}catch(e){if(n===inventorySerial&&!c.signal.aborted)workStatus.textContent=e.message;}finally{if(n===inventorySerial)inventory=null;}
+ }
+ modelEl.onchange=()=>{save('sounding-workspace-model',modelEl.value);void inventoryLoad();};runEl.onchange=()=>void inventoryLoad(false);hourEl.onchange=updateReady;el('sounding-refresh').onclick=()=>void inventoryLoad();
+ openButton.onclick=()=>{if(openButton.disabled)return;const selection=modelSelection(modelEl.value,Number(runEl.value),Number(hourEl.value),target);if(selection)void openModel(selection);};
  return {openModel,selectTarget,setActive(v,w=false){active=v||w;workspace=w;sync();if(w)void inventoryLoad();else{++inventorySerial;inventory?.abort();inventory=null;}},sync,click(pane,point){
   if((!visible&&!workspace)||!active||!pane.map.getLayer('raob-sites'))return false;
   const f=pane.map.queryRenderedFeatures([[point.x-10,point.y-10],[point.x+10,point.y+10]],{layers:['raob-sites']})[0];if(!f)return false;open(f.properties);return true;

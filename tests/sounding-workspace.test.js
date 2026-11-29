@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSoundings} from '../soundings/viewer.js';
+
+test('sounding viewer initializes and binds workspace controls without blocking application startup',()=>{
+ const previous=globalThis.document;
+ const elements=new Map();
+ const get=id=>{if(!elements.has(id))elements.set(id,{value:'',hidden:false,style:{},addEventListener(){},setAttribute(){},replaceChildren(){}});return elements.get(id);};
+ globalThis.document={getElementById:get};
+ try{
+  const viewer=createSoundings({panes:()=>[],read:(_key,fallback)=>fallback,save(){},modelSelection(){throw Error('unexpected selection');}});
+  assert.equal(typeof viewer.selectTarget,'function');
+  assert.equal(typeof get('sounding-refresh').onclick,'function');
+  assert.equal(typeof get('sounding-open-forecast').onclick,'function');
+  viewer.selectTarget([-90.1,30.3]);
+  assert.equal(get('sounding-target').textContent,'30.300°, -90.100°');
+  assert.equal(get('sounding-open-forecast').disabled,true);
+ }finally{globalThis.document=previous;}
+});
