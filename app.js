@@ -34,7 +34,7 @@ let suppressClickUntil = 0;
 const handlers = {
   site: () => {},
   showStations: () => false,
-  observation: (pane,point) => Date.now() >= suppressClickUntil && !centerSampling && (soundings?.click(pane,point)||observations?.click(pane,point)||hazards?.click(pane,point)),
+  observation: (pane,point) => Date.now() >= suppressClickUntil && !centerSampling && (soundings?.click(pane,point)||observations?.click(pane,point)||(!(soundingMode&&soundings?.method==='point')&&hazards?.click(pane,point))),
   click: (pane, target) => { if (Date.now() < suppressClickUntil) return; mapClick(pane, target); },
   isMeasuring: () => measuring,
   error: event => {
