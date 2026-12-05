@@ -18,3 +18,8 @@ Use Node.js 24 and npm. `npm ci` installs pinned dependencies and applies the Le
 WxVector uses public datasets and static hosting. It provisions no paid infrastructure and uses no public CORS proxies to retrieve weather data. The only credential anywhere in the app is the optional, local-only Synoptic public token described under **Obs** above.
 
 [Requirements and roadmap](docs/requirements.md) · [Data sources, architecture, and validation](docs/implementation.md)
+
+### Forecast workspace
+Use the four forecast controls beside or below the map: **Model**, **Product**, **Init**, and **Valid**. Valid time lists only published frames, shows UTC and Central time, and supports F-hour search. When switching runs or models, the viewer preserves the displayed valid time when available and identifies any nearest-frame substitution. Compare runs automatically pairs an earlier initialization of the same model and product; both panes must have the exact same valid time.
+
+**Soundings** keeps the model map and timeline. Choose Map point, Airport, or Observed. Tap to position the point, or press and hold directly on a supported displayed model field to open a profile. Airport profiles only match the map when the exact model, cycle and lead are cached; otherwise choose a published airport run independently. Observed launches have no init or forecast hour. Airport leads can be stepped without a new download, and Both displays the Skew-T and hodograph together.

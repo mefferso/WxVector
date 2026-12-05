@@ -44,22 +44,27 @@
   </main>
   <section id="panel" aria-label="Weather controls">
     <section id="sounding-panel" hidden aria-label="Sounding workspace">
-      <strong>Soundings</strong>
-      <p class="credential-note">Tap a purple upper-air site for observed profiles, or tap the map to select a forecast sounding location.</p>
-      <div id="sounding-target"></div>
-      <div class="model-controls"><select id="sounding-model" aria-label="Sounding model"><option value="HRRR">HRRR</option><option value="RRFSH">RRFS Hourly</option></select><select id="sounding-run" aria-label="Sounding model run"></select><button id="sounding-refresh" type="button">Refresh</button></div>
-      <div class="model-controls"><select id="sounding-hour" aria-label="Sounding forecast hour"></select><button id="sounding-open-forecast" type="button" disabled>Forecast sounding</button></div>
-      <p id="sounding-workspace-status" role="status"></p>
-      <details id="airport-panel" class="airport-panel">
-        <summary>Airport soundings · BUFKIT</summary>
-        <div class="model-controls airport-controls">
-          <select id="airport-station" aria-label="Airport station"></select>
-          <select id="airport-run" aria-label="Airport model and initialization" disabled></select>
-          <select id="airport-hour" aria-label="Airport forecast hour" disabled></select>
-          <button type="button" id="airport-open" disabled>Open airport sounding</button>
+      <div class="sounding-workspace-head"><strong>Sounding location</strong><button id="sounding-done" type="button" aria-label="Return to Models">Done</button></div>
+      <div class="sounding-methods" role="group" aria-label="Sounding location type">
+        <button id="sounding-method-point" type="button" aria-pressed="true">Map point</button>
+        <button id="sounding-method-airport" type="button" aria-pressed="false">Airport</button>
+        <button id="sounding-method-observed" type="button" aria-pressed="false">Observed</button>
+      </div>
+      <div id="sounding-point-panel">
+        <div class="sounding-point-row"><div><strong id="sounding-target">Tap the map</strong><p id="sounding-workspace-status" role="status"></p></div>
+        <button id="sounding-open-forecast" type="button" disabled>Open profile</button></div>
+      </div>
+      <details id="airport-panel" class="airport-panel" hidden>
+        <summary class="sr-only">Airport forecast profiles</summary>
+        <div class="airport-controls">
+          <label>Airport<select id="airport-station" aria-label="Airport station"></select></label>
+          <label>Model / init<select id="airport-run" aria-label="Airport model and initialization" disabled></select></label>
+          <label>Valid time<select id="airport-hour" aria-label="Airport forecast hour" disabled></select></label>
+          <div class="airport-actions"><button type="button" id="airport-match" disabled>Match map</button><button type="button" id="airport-open" disabled>Open BUFKIT profile</button></div>
         </div>
         <p class="credential-note" id="airport-status" role="status"></p>
       </details>
+      <div id="sounding-observed-panel" hidden><p class="credential-note"><strong>Observed upper-air launches</strong> · Tap a purple station on the map. A launch time is not a forecast valid time.</p></div>
     </section>
     <section id="obs-panel" hidden aria-label="Live observations">
       <div class="obs-row"><strong>Live surface observations</strong><button id="obs-refresh" type="button" aria-label="Refresh observations">↻</button></div>
@@ -69,31 +74,42 @@
       <div id="obs-status" role="status"></div>
     </section>
     <section id="model-panel" aria-label="Model forecast controls" hidden>
+      <div class="forecast-rack" aria-label="Forecast workspace">
+        <button type="button" id="forecast-chip-model" aria-haspopup="dialog"><span>Model</span><strong id="forecast-chip-model-value">—</strong></button>
+        <button type="button" id="forecast-chip-field" aria-haspopup="dialog"><span>Product</span><strong id="forecast-chip-field-value">—</strong></button>
+        <button type="button" id="forecast-chip-run" aria-haspopup="dialog"><span>Init</span><strong id="forecast-chip-run-value">—</strong><small id="forecast-chip-run-mode"></small></button>
+        <button type="button" id="forecast-chip-time" aria-haspopup="dialog"><span>Valid</span><strong id="forecast-chip-time-value">—</strong><small id="forecast-chip-time-local"></small></button>
+      </div>
+      <p id="forecast-time-note" role="status"></p>
       <div id="model-legend"><div id="model-legend-body"></div><button id="model-smooth" type="button" aria-pressed="false" title="Toggle visual interpolation for this model">Smooth</button></div>
       <div id="quick-fields" class="quick-fields" aria-label="Quick model products"></div>
+      <div class="forecast-actions">
+        <button type="button" id="forecast-chip-compare" aria-haspopup="dialog">Compare <strong id="forecast-chip-compare-value">Single map</strong></button>
+        <button type="button" id="forecast-soundings">Soundings</button>
+        <button type="button" id="model-refresh" aria-label="Refresh model runs">↻</button>
+      </div>
+      <div id="model-b-controls" class="compare-controls" hidden>
+        <strong>Pane B <small>Same valid time as pane A</small></strong>
+        <div class="model-controls">
+          <label><span class="sr-only">Comparison model</span><select id="model-b"></select></label>
+          <label><span class="sr-only">Comparison forecast product</span><select id="field-b"></select></label>
+          <label><span class="sr-only">Comparison model run</span><select id="run-b"></select></label>
+        </div>
+      </div>
       <div class="model-timeline-range"><span id="model-start" title="First forecast frame">—</span><output id="model-lead" title="Current forecast frame">—</output><span id="model-end" title="Last forecast frame">—</span><button id="model-loop" type="button" disabled title="Preload a forecast loop">Loop preload</button></div>
       <div class="playback model-playback">
         <label class="scrubber model-scrubber"><span class="sr-only">Forecast hour</span><input id="model-frame" type="range" min="0" max="0" value="0"></label>
         <div id="model-cache-track" role="img" aria-label="Cached forecast hours" title="Cyan: forecast frame decoded in memory"></div>
         <button id="model-back" type="button" aria-label="Previous forecast hour">‹</button>
-        <button id="model-play" type="button" aria-label="Play forecast">▶</button>
+        <button id="model-play" type="button" aria-label="Play forecast"></button>
         <button id="model-forward" type="button" aria-label="Next forecast hour">›</button>
       </div>
       <details id="model-settings"><summary><span id="model-settings-title">Model settings</span></summary>
-      <div class="model-controls">
-        <label><span class="sr-only">Primary model</span><select id="model-a"></select></label>
-        <label><span class="sr-only">Primary forecast product</span><select id="field-a"></select></label>
-        <button id="model-refresh" type="button" aria-label="Refresh model runs">↻</button>
+      <div hidden aria-hidden="true">
+        <select id="model-a"></select><select id="field-a"></select><select id="run-a"></select>
+        <select id="compare"><option value="">Single map</option><option value="model">Compare models</option><option value="runs">Compare runs · same model</option><option value="radar">Model + observed radar mosaic</option></select>
       </div>
-      <div class="model-controls">
-        <label><span class="sr-only">Primary model run</span><select id="run-a"></select></label>
-        <label><span class="sr-only">Compare forecast maps</span><select id="compare"><option value="">Single map</option><option value="model">Model + model</option><option value="radar">Model + radar mosaic</option></select></label>
-      </div>
-      <div class="model-controls" id="model-b-controls" hidden>
-        <label><span class="sr-only">Comparison model</span><select id="model-b"></select></label>
-        <label><span class="sr-only">Comparison forecast product</span><select id="field-b"></select></label>
-        <label><span class="sr-only">Comparison model run</span><select id="run-b"></select></label>
-      </div>
+
       <div class="model-controls"><label>Model coverage <select id="model-region"><option value="local">LA–MS–AL (fastest)</option><option value="gulf">Central Gulf Coast</option><option value="se">Southeast</option><option value="full">Full domain</option></select></label></div>
       <div class="model-controls"><label>Cache profile <select id="cache-profile"><option value="balanced">Balanced · 96 MiB</option><option value="performance">Performance · 192 MiB</option><option value="maximum">Maximum · 256 MiB</option></select></label></div>
       <div class="model-controls"><label>Auto preload <select id="auto-cache-hours"><option value="0">Off (adjacent only)</option><option value="6">6-hour window</option><option value="12">12-hour window</option><option value="24">24-hour window</option><option value="-1">Entire published run</option></select></label></div>
@@ -123,13 +139,18 @@
     <button id="nav-obs" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h13a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h7"/></svg>Obs</button>
     <button id="nav-more" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
   </nav>
+  <dialog id="forecast-picker" aria-labelledby="forecast-picker-title">
+    <div class="dialog-heading"><h1 id="forecast-picker-title">Forecast selection</h1><button type="button" id="forecast-picker-close">Close</button></div>
+    <input type="search" id="forecast-picker-filter" aria-label="Filter choices" autocomplete="off">
+    <div id="forecast-picker-options"></div>
+  </dialog>
   <dialog id="hazard-detail" aria-labelledby="hazard-detail-title"><div class="dialog-heading"><strong id="hazard-detail-title">Hazard details</strong><button id="hazard-detail-close" type="button">Close</button></div><div id="hazard-detail-body"></div></dialog>
   <dialog id="sounding-dialog" aria-labelledby="sounding-title">
     <div class="dialog-heading"><strong id="sounding-title">Sounding</strong><button id="sounding-close" type="button">Close</button></div>
-    <select id="sounding-time" aria-label="Sounding launch time"></select>
-    <div class="sounding-source" id="sounding-source" role="group" aria-label="Profile source" hidden><button id="sounding-src-fast" type="button" aria-pressed="true">Fast · Open-Meteo</button><button id="sounding-src-native" type="button" aria-pressed="false">Full native GRIB</button></div>
+    <div class="profile-time-row"><p id="sounding-meta"></p><div id="sounding-leads" hidden><button type="button" id="sounding-prev" aria-label="Previous sounding time">‹</button><select id="sounding-time" aria-label="Sounding launch time"></select><button type="button" id="sounding-next" aria-label="Next sounding time">›</button></div></div>
+    <div class="sounding-source" id="sounding-source" role="group" aria-label="Profile source" hidden><button id="sounding-src-fast" type="button" aria-pressed="true">Fast · Open-Meteo</button><button id="sounding-src-native" type="button" aria-pressed="false">Native GRIB</button></div>
     <p id="sounding-status" role="status"></p><button id="sounding-load-model" type="button" hidden>Load full profile</button>
-    <div class="sounding-tools"><button id="sounding-skew" aria-pressed="true">Skew-T</button><button id="sounding-hodo" aria-pressed="false">Hodograph</button><button id="sounding-zoom-out" aria-label="Zoom out">−</button><button id="sounding-zoom-in" aria-label="Zoom in">+</button></div>
+    <div class="sounding-tools"><button id="sounding-skew" aria-pressed="true">Skew-T</button><button id="sounding-hodo" aria-pressed="false">Hodograph</button><button id="sounding-both" aria-pressed="false">Both</button><button id="sounding-zoom-out" aria-label="Zoom out">−</button><button id="sounding-zoom-in" aria-label="Zoom in">+</button></div>
     <div class="sounding-tools"><label><input id="parcel-SB" type="checkbox" checked>SB</label><label><input id="parcel-ML" type="checkbox" checked>ML</label><label><input id="parcel-MU" type="checkbox" checked>MU</label></div>
     <div class="sounding-scroll"><div id="sounding-chart"></div></div>
     <p class="credential-note">Provisional calculated diagnostics; not operationally validated. Traces use published levels; parcels use liquid-water pseudoadiabatic virtual-temperature integration. Lowest valid thermodynamic level is used as SB.</p>
