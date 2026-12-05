@@ -148,7 +148,7 @@ export function createModelViewer(hooks) {
     $('model-start').textContent = frames.length ? lead(frames[0].hour) : '—';
     $('model-end').textContent = frames.length ? lead(frames.at(-1).hour) : '—';
     const {model,product,run,automatic}=panes.a;
-    workspace.sync({frame,index:sliderIndex,model:modelLabel(model),product:MODEL_PRODUCTS[product].label,run:run==null?'—':(automatic?'Latest · ':'')+utc(run),loading,compare});
+    workspace.sync({frame,index:sliderIndex,model:modelLabel(model),product:MODEL_PRODUCTS[product].label,run:run==null?'—':utc(run),automatic,loading,compare});
     slider.setAttribute('aria-valuetext', frame ? `${text} valid ${utc(frame.valid)}` : 'No forecasts available');
     $('model-play').disabled = loading || frames.length < 2;
     $('model-back').disabled = loading || sliderIndex <= 0 || !frames.length;
@@ -407,7 +407,6 @@ export function createModelViewer(hooks) {
     playing = false;
     clearTimeout(timer);
     clearTimeout(scrubTimer);
-    $('model-play').textContent = '▶︎';
     $('model-play').setAttribute('aria-label', 'Play forecast');
   }
 
@@ -708,7 +707,6 @@ export function createModelViewer(hooks) {
     if (playing) return pause();
     clearTimeout(scrubTimer);
     playing = true;
-    $('model-play').textContent = 'Ⅱ';
     $('model-play').setAttribute('aria-label', 'Pause forecast');
     void tick();
   };

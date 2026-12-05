@@ -77,7 +77,7 @@
       <div class="forecast-rack" aria-label="Forecast workspace">
         <button type="button" id="forecast-chip-model" aria-haspopup="dialog"><span>Model</span><strong id="forecast-chip-model-value">—</strong></button>
         <button type="button" id="forecast-chip-field" aria-haspopup="dialog"><span>Product</span><strong id="forecast-chip-field-value">—</strong></button>
-        <button type="button" id="forecast-chip-run" aria-haspopup="dialog"><span>Init</span><strong id="forecast-chip-run-value">—</strong></button>
+        <button type="button" id="forecast-chip-run" aria-haspopup="dialog"><span>Init</span><strong id="forecast-chip-run-value">—</strong><small id="forecast-chip-run-mode"></small></button>
         <button type="button" id="forecast-chip-time" aria-haspopup="dialog"><span>Valid</span><strong id="forecast-chip-time-value">—</strong><small id="forecast-chip-time-local"></small></button>
       </div>
       <p id="forecast-time-note" role="status"></p>
@@ -101,7 +101,7 @@
         <label class="scrubber model-scrubber"><span class="sr-only">Forecast hour</span><input id="model-frame" type="range" min="0" max="0" value="0"></label>
         <div id="model-cache-track" role="img" aria-label="Cached forecast hours" title="Cyan: forecast frame decoded in memory"></div>
         <button id="model-back" type="button" aria-label="Previous forecast hour">‹</button>
-        <button id="model-play" type="button" aria-label="Play forecast">▶︎</button>
+        <button id="model-play" type="button" aria-label="Play forecast"></button>
         <button id="model-forward" type="button" aria-label="Next forecast hour">›</button>
       </div>
       <details id="model-settings"><summary><span id="model-settings-title">Model settings</span></summary>

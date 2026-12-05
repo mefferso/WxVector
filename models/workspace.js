@@ -58,11 +58,12 @@ export function createForecastWorkspace({el,frames,jump}){
  search.oninput=paintPicker;
  function sync(next){
   state=next;
-  const {frame,model,product,run,loading,compare}=next;
+  const {frame,model,product,run,automatic,loading,compare}=next;
   const {utc,local:time}=validLabels(frame?.valid);
   el('forecast-chip-model-value').textContent=model;
   el('forecast-chip-field-value').textContent=product;
   el('forecast-chip-run-value').textContent=run;
+  el('forecast-chip-run-mode').textContent=run==='—'?'':automatic?'Latest available':'Pinned cycle';
   el('forecast-chip-time-value').textContent=utc;
   el('forecast-chip-time-local').textContent=time;
   el('forecast-chip-compare-value').textContent=compare==='model'?'Compare models':compare==='runs'?'Compare runs':compare==='radar'?'Model + radar':'Single map';
