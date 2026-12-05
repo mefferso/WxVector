@@ -50,6 +50,16 @@
       <div class="model-controls"><select id="sounding-model" aria-label="Sounding model"><option value="HRRR">HRRR</option><option value="RRFSH">RRFS Hourly</option></select><select id="sounding-run" aria-label="Sounding model run"></select><button id="sounding-refresh" type="button">Refresh</button></div>
       <div class="model-controls"><select id="sounding-hour" aria-label="Sounding forecast hour"></select><button id="sounding-open-forecast" type="button" disabled>Forecast sounding</button></div>
       <p id="sounding-workspace-status" role="status"></p>
+      <details id="airport-panel" class="airport-panel">
+        <summary>Airport soundings · BUFKIT</summary>
+        <div class="model-controls airport-controls">
+          <select id="airport-station" aria-label="Airport station"></select>
+          <select id="airport-run" aria-label="Airport model and initialization" disabled></select>
+          <select id="airport-hour" aria-label="Airport forecast hour" disabled></select>
+          <button type="button" id="airport-open" disabled>Open airport sounding</button>
+        </div>
+        <p class="credential-note" id="airport-status" role="status"></p>
+      </details>
     </section>
     <section id="obs-panel" hidden aria-label="Live observations">
       <div class="obs-row"><strong>Live surface observations</strong><button id="obs-refresh" type="button" aria-label="Refresh observations">↻</button></div>
