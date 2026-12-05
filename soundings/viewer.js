@@ -30,6 +30,7 @@ export function createSoundings({panes,read,save,workspaceSelection,mapContext})
  function sync(){draw();void loadCatalog();}
  function cancel(){serial++;request?.abort();request=null;el('sounding-load-model').hidden=true;el('sounding-load-model').onclick=null;}
  const timesEl=el('sounding-time');
+ const defaultTab=()=>matchMedia('(max-width:599px) and (orientation:portrait)').matches?'both':'skew';
  function timeControls(options,value,onchange,label){
   const row=el('sounding-leads');row.hidden=!options.length;timesEl.hidden=!options.length;timesEl.setAttribute('aria-label',label);
   timesEl.replaceChildren(...options.map(o=>new Option(o.label,o.value)));timesEl.value=String(value);
@@ -116,7 +117,7 @@ export function createSoundings({panes,read,save,workspaceSelection,mapContext})
  }
  async function openModel(selection){
   currentSelection=selection;
-  zoom=1;tab='skew';host.replaceChildren();table.replaceChildren();
+  zoom=1;tab=defaultTab();host.replaceChildren();table.replaceChildren();
   hideTimes();el('sounding-meta').textContent='INIT '+when(selection.init)+'   /   VALID '+when(selection.valid);el('sounding-title').textContent=(selection.model==='RRFSH'?'RRFS Hourly':selection.model)+' · '+selection.target[1].toFixed(3)+'°, '+selection.target[0].toFixed(3)+'°';
   el('sounding-source').hidden=false;
   el('sounding-src-fast').disabled=!selection.loadFast;el('sounding-src-native').disabled=!selection.load;
