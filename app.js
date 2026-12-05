@@ -25,7 +25,7 @@ function save(key, value) {
 let theme = read('theme') === 'light' ? 'light' : 'dark';
 let opacity = Math.min(100, Math.max(0, Number(read('opacity', 75)) || 0)) / 100;
 let modelOpacity = Math.min(100,Math.max(0,Number(read('model-opacity',95)) || 0))/100;
-let modelMode = false, obsMode = false, soundingMode = false;
+let modelMode = false, obsMode = false, radarMode = false, soundingMode = false;
 let observations, soundings, hazards;
 let measuring = false;
 let points = [];
@@ -76,7 +76,7 @@ function showReading(pane, message) {
 }
 
 function clearPane(pane) {
-  displayPane(pane,{sweep:null,opacity,mosaic:modelMode && pane.slot==='b' && el('compare').value==='radar'});
+  displayPane(pane,{sweep:null,opacity,mosaic:(radarMode && pane.slot==='a') || (modelMode && pane.slot==='b' && el('compare').value==='radar')});
   emptyReading(pane);
   scheduleCenterSample();
 }
@@ -179,7 +179,7 @@ el('gps').onclick = () => toggleGPS(el('gps').getAttribute('aria-pressed') !== '
 el('opacity').oninput = event => {
   opacity = Number(event.target.value) / 100;
   save('opacity', opacity * 100);
-  for (const pane of [a,b].filter(Boolean)) displayPane(pane,{opacity,sweep:null,mosaic:modelMode&&pane.slot==='b'&&el('compare').value==='radar'});
+  for (const pane of [a,b].filter(Boolean)) displayPane(pane,{opacity,sweep:null,mosaic:(radarMode&&pane.slot==='a')||(modelMode&&pane.slot==='b'&&el('compare').value==='radar')});
 };
 el('measure').onclick = () => {
   if (measuring) return resetMeasure();
@@ -279,8 +279,8 @@ function bindPin(pane) {
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   let press = null;
   canvas.addEventListener('pointerdown', event => {
+    if(press) { clearTimeout(press.timer); press=null; }
     if(!modelMode || measuring || soundingMode&&soundings?.method!=='point' || !event.isPrimary || event.button!==0) return;
-    if(press) clearTimeout(press.timer);
     const start = { x: event.clientX, y: event.clientY };
     const timer = setTimeout(() => {
       if (!press) return;
@@ -297,7 +297,7 @@ function bindPin(pane) {
   canvas.addEventListener('pointermove', event => {
     if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) { clearTimeout(press.timer); press = null; }
   });
-  for (const name of ['pointerup', 'pointercancel']) canvas.addEventListener(name, () => {
+  for (const name of ['pointerup', 'pointercancel', 'pointerleave']) canvas.addEventListener(name, () => {
     if (press) { clearTimeout(press.timer); press = null; }
   });
 }
@@ -347,12 +347,15 @@ el('sample-center').onclick = () => toggleCenterSampling(!centerSampling);
 function switchMode(mode) {
   hazards?.close();
   const wasModel=modelMode;
-  modelMode=mode==='models'||mode==='soundings'; obsMode=mode==='obs'; soundingMode=mode==='soundings';
-  for(const key of ['models','obs','soundings']) {
+  modelMode=mode==='models'||mode==='soundings'; obsMode=mode==='obs'; radarMode=mode==='radar'; soundingMode=mode==='soundings';
+  for(const key of ['radar','models','obs','soundings']) {
     const nav=el('nav-'+key); if(key===mode)nav.setAttribute('aria-current','page');else nav.removeAttribute('aria-current');
   }
   document.body.classList.toggle('model-mode',modelMode);
   document.body.classList.toggle('obs-mode',obsMode);
+  document.body.classList.toggle('radar-mode',radarMode);
+  el('radar-live').hidden=!radarMode;
+  if(radarMode) refreshMosaic(a);
   document.body.classList.toggle('sounding-mode',soundingMode);
   el('sample-center').disabled=!modelMode||soundingMode;
   if((!modelMode||soundingMode)&&centerSampling)toggleCenterSampling(false);
@@ -369,9 +372,10 @@ function switchMode(mode) {
   if(soundingMode){const target=soundingMarker?.getLngLat().toArray()||a.map.getCenter().toArray();soundings.selectTarget(target);placeSoundingMarker(target);}
   scheduleCenterSample();
 }
-for(const mode of ['models','obs','soundings'])el('nav-'+mode).onclick=()=>{if(el('nav-'+mode).getAttribute('aria-current')!=='page')switchMode(mode);};
+for(const mode of ['radar','models','obs','soundings'])el('nav-'+mode).onclick=()=>{if(el('nav-'+mode).getAttribute('aria-current')!=='page')switchMode(mode);};
 observations=createObservations({panes:()=>[a,b].filter(Boolean),read,save});
 soundings=createSoundings({panes:()=>[a,b].filter(Boolean),read,save,mapContext:()=>models.frameContext(),workspaceSelection:(target,slot)=>models.soundingSelection(slot,target)});
+el('model-refresh-compact').onclick=()=>el('model-refresh').click();
 el('forecast-soundings').onclick=()=>switchMode('soundings');
 el('sounding-done').onclick=()=>switchMode('models');
 hazards=createHazards({panes:()=>[a,b].filter(Boolean),read,save});
@@ -388,9 +392,11 @@ for (const id of ['model-settings','display-tools']) el(id).addEventListener('to
   el('nav-more').setAttribute('aria-expanded', String(el('display-tools').open || modelMode && el('model-settings').open));
 });
 { const savedMarker = read('sounding-marker', null); if (Array.isArray(savedMarker)) placeSoundingMarker(savedMarker); }
-// Migrate the retired radar mode to Models.
+el('radar-refresh').onclick=()=>refreshMosaic(a);
+// Keep the live mosaic and comparison radar fresh without touching model timing.
+setInterval(()=>{if(document.hidden)return;if(radarMode)refreshMosaic(a);if(b&&modelMode&&el('compare').value==='radar')refreshMosaic(b);},120000);
 const savedMode=read('mode','models');
-switchMode(['models','obs','soundings'].includes(savedMode)?savedMode:'models');
+switchMode(['radar','models','obs','soundings'].includes(savedMode)?savedMode:'models');
 if(read('gps-enabled',false))toggleGPS(true);
 if(modelMode&&read('center-sampling',false))toggleCenterSampling(true);
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

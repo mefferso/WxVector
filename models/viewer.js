@@ -148,7 +148,9 @@ export function createModelViewer(hooks) {
     $('model-start').textContent = frames.length ? lead(frames[0].hour) : '—';
     $('model-end').textContent = frames.length ? lead(frames.at(-1).hour) : '—';
     const {model,product,run,automatic}=panes.a;
-    workspace.sync({frame,index:sliderIndex,model:modelLabel(model),product:MODEL_PRODUCTS[product].label,run:run==null?'—':utc(run),automatic,loading,compare});
+    const current=panes.a.current;
+    const showing=current&&{model:modelLabel(current.model),product:MODEL_PRODUCTS[current.productKey].label,run:utc(current.init),hour:current.frame.hour,valid:current.frame.valid};
+    workspace.sync({frame,index:sliderIndex,model:modelLabel(model),product:MODEL_PRODUCTS[product].label,run:run==null?'—':utc(run),automatic,loading,compare,showing});
     slider.setAttribute('aria-valuetext', frame ? `${text} valid ${utc(frame.valid)}` : 'No forecasts available');
     $('model-play').disabled = loading || frames.length < 2;
     $('model-back').disabled = loading || sliderIndex <= 0 || !frames.length;
@@ -245,6 +247,7 @@ export function createModelViewer(hooks) {
       updateLoopButton();
       updateCacheTrack();
       label(state.slot, forecastTimeLines(modelLabel(state.model), product.label, init, frame.valid).join('\n'));
+      if(state.slot==='a')controls();
       if (interval) $(`model-label-${state.slot}`).title = interval;
       else $(`model-label-${state.slot}`).removeAttribute('title');
       if (state.slot === 'a') summary(product.info ? 'Derived · '+product.info : product.iem ? 'IEM imagery · no point values' : (interval || ''));

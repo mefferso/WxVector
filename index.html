@@ -29,6 +29,7 @@
       </div>
       <div id="reading-a" class="reading" hidden></div><button id="point-sounding-a" class="point-sounding" type="button" hidden>Sounding</button>
       <div id="forecast-status" role="status" aria-live="polite"></div>
+      <div id="radar-live" hidden><strong>Live radar mosaic</strong><button id="radar-refresh" type="button">Refresh</button></div>
       <div id="obs-live-label" hidden>LIVE OBS</div>
     </section>
     <section class="map-pane" id="pane-b" hidden>
@@ -78,13 +79,13 @@
         <button type="button" id="forecast-chip-model" aria-haspopup="dialog"><span>Model</span><strong id="forecast-chip-model-value">—</strong></button>
         <button type="button" id="forecast-chip-field" aria-haspopup="dialog"><span>Product</span><strong id="forecast-chip-field-value">—</strong></button>
         <button type="button" id="forecast-chip-run" aria-haspopup="dialog"><span>Init</span><strong id="forecast-chip-run-value">—</strong><small id="forecast-chip-run-mode"></small></button>
-        <button type="button" id="forecast-chip-time" aria-haspopup="dialog"><span>Valid</span><strong id="forecast-chip-time-value">—</strong><small id="forecast-chip-time-local"></small></button>
+        <button type="button" id="forecast-chip-time" aria-haspopup="dialog"><span>Valid</span><strong id="forecast-chip-time-value">—</strong><small id="forecast-chip-time-local"></small><small id="forecast-chip-time-pending" hidden></small></button>
       </div>
       <p id="forecast-time-note" role="status"></p>
       <div id="model-legend"><div id="model-legend-body"></div><button id="model-smooth" type="button" aria-pressed="false" title="Toggle visual interpolation for this model">Smooth</button></div>
       <div id="quick-fields" class="quick-fields" aria-label="Quick model products"></div>
       <div class="forecast-actions">
-        <button type="button" id="forecast-chip-compare" aria-haspopup="dialog">Compare <strong id="forecast-chip-compare-value">Single map</strong></button>
+        <button type="button" id="forecast-chip-compare" aria-label="Map comparison" aria-haspopup="dialog"><span>Compare</span> <strong id="forecast-chip-compare-value">Single map</strong></button>
         <button type="button" id="forecast-soundings">Soundings</button>
         <button type="button" id="model-refresh" aria-label="Refresh model runs">↻</button>
       </div>
@@ -110,6 +111,7 @@
         <select id="compare"><option value="">Single map</option><option value="model">Compare models</option><option value="runs">Compare runs · same model</option><option value="radar">Model + observed radar mosaic</option></select>
       </div>
 
+      <button type="button" id="model-refresh-compact">Refresh model runs</button>
       <div class="model-controls"><label>Model coverage <select id="model-region"><option value="local">LA–MS–AL (fastest)</option><option value="gulf">Central Gulf Coast</option><option value="se">Southeast</option><option value="full">Full domain</option></select></label></div>
       <div class="model-controls"><label>Cache profile <select id="cache-profile"><option value="balanced">Balanced · 96 MiB</option><option value="performance">Performance · 192 MiB</option><option value="maximum">Maximum · 256 MiB</option></select></label></div>
       <div class="model-controls"><label>Auto preload <select id="auto-cache-hours"><option value="0">Off (adjacent only)</option><option value="6">6-hour window</option><option value="12">12-hour window</option><option value="24">24-hour window</option><option value="-1">Entire published run</option></select></label></div>
@@ -133,6 +135,7 @@
     </details>
   </section>
   <nav id="bottom-nav" aria-label="Weather sections">
+    <button id="nav-radar" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="m12 12 7-7"/></svg>Radar</button>
     <button id="nav-models" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8l10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg>Models</button>
     <button id="nav-soundings" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v17h17M5 17l6-6-1-4 7-4M6 20l9-9 5-7"/></svg>Soundings</button>
     <button id="nav-hazards" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3Zm0 6v5m0 3v1"/></svg>Hazards</button>
@@ -141,7 +144,7 @@
   </nav>
   <dialog id="forecast-picker" aria-labelledby="forecast-picker-title">
     <div class="dialog-heading"><h1 id="forecast-picker-title">Forecast selection</h1><button type="button" id="forecast-picker-close">Close</button></div>
-    <input type="search" id="forecast-picker-filter" aria-label="Filter choices" autocomplete="off">
+    <input type="search" id="forecast-picker-filter" aria-label="Filter choices" autocomplete="off"><div id="forecast-picker-shortcuts"></div>
     <div id="forecast-picker-options"></div>
   </dialog>
   <dialog id="hazard-detail" aria-labelledby="hazard-detail-title"><div class="dialog-heading"><strong id="hazard-detail-title">Hazard details</strong><button id="hazard-detail-close" type="button">Close</button></div><div id="hazard-detail-body"></div></dialog>
