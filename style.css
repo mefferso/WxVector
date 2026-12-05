@@ -366,3 +366,7 @@ body.sounding-mode .compare-controls { display:none; }
 @media (max-width:599px) and (max-height:740px) {
  body.sounding-mode .model-timeline-range,body.sounding-mode .model-playback { display:none; }
 }
+#sounding-skew,#sounding-hodo,#sounding-both { min-width:0;min-height:40px;padding:0 4px;white-space:nowrap; }
+#sounding-zoom-out,#sounding-zoom-in { flex:0 0 36px;padding:0;min-height:40px; }
+
+#forecast-chip-compare strong { margin-left:.18rem; }
