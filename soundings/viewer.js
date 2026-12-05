@@ -3,11 +3,16 @@ import {createAirportPicker} from './airport-ui.js';
 import {CATALOG,cycles,getJSON,getRaob,parseCatalog} from './source.js';
 import {renderSounding} from './chart.js';
 import {indices} from './physics.js';
+import {observedTime,searchStations} from './observed-ui.js';
 const empty={type:'FeatureCollection',features:[]};
 export function createSoundings({panes,read,save,workspaceSelection,mapContext}){
  const el=id=>document.getElementById(id),dialog=el('sounding-dialog'),host=el('sounding-chart'),table=el('sounding-indices');
  let visible=read('raob-enabled',false)===true,active=false,workspace=false,method='point',catalog=null,catalogTask=null,request=null,serial=0,selectedStation=null,profile=null,tab='skew',zoom=1;
  let selected=new Set(['SB','ML','MU']);const bound=new WeakSet(),cache=new Map();
+ const phone=matchMedia('(max-width:599px) and (orientation:portrait)');
+ const airportSheet=el('sounding-airport-dialog'),observedSheet=el('sounding-observed-dialog'),airportPanel=el('airport-panel');
+ const originalAirportParent=airportPanel.parentNode,airportNext=airportPanel.nextElementSibling;
+ let catalogError='',retryCycle=null;
  let profileSource=read('sounding-source','fast'),currentSelection=null;
  function draw(){
   for(const pane of panes()){
@@ -22,12 +27,46 @@ export function createSoundings({panes,read,save,workspaceSelection,mapContext})
  }
  async function loadCatalog(){
   if(catalog||catalogTask||!(workspace?method==='observed':active&&visible))return;
-  const c=new AbortController();catalogTask=c;const timer=setTimeout(()=>c.abort(),15000);
+  const c=new AbortController();catalogTask=c;catalogError='';updateStationResults();const timer=setTimeout(()=>c.abort(),15000);
   try{const r=await getJSON(CATALOG,c.signal);catalog=parseCatalog(r.data);el('raob-status').textContent=catalog.features.length+' US upper-air sites · '+Math.round(r.bytes/1024)+' KiB catalog';}
-  catch{el('raob-status').textContent='RAOB station catalog unavailable';}
-  finally{clearTimeout(timer);if(catalogTask===c)catalogTask=null;draw();}
+  catch{catalogError='Upper-air station list unavailable.';el('raob-status').textContent=catalogError;}
+  finally{clearTimeout(timer);if(catalogTask===c)catalogTask=null;draw();updateStationResults();}
  }
  function sync(){draw();void loadCatalog();}
+ function updateStationResults(){
+  if(!observedSheet.open)return;
+  const query=el('sounding-station-search').value;
+  const c=panes()[0]?.map.getCenter();
+  const options=searchStations(catalog?.features||[],query,c&&[c.lng,c.lat]);
+  const results=el('sounding-station-results'),status=el('sounding-station-search-status');
+  status.textContent=catalogTask?'Loading upper-air stations…':catalogError||(!options.length?'No stations match.':query.trim()?'Nearest matches':'Nearest stations to map center');
+  results.replaceChildren(...options.map(({properties:p})=>{
+   const b=document.createElement('button');b.type='button';const id=document.createElement('strong');id.textContent=p.id;b.append(id,document.createTextNode(p.name===p.id?'':' · '+p.name));
+   b.onclick=()=>{observedSheet.close();open(p);};return b;
+  }));
+  if(catalogError&&!catalogTask){const b=document.createElement('button');b.type='button';b.textContent='Retry station list';b.onclick=()=>void loadCatalog();results.append(b);}
+ }
+ el('sounding-station-search').oninput=updateStationResults;
+ el('sounding-find-observed').onclick=()=>{el('sounding-station-search').value='';observedSheet.showModal();updateStationResults();el('sounding-observed-close').focus();void loadCatalog();};
+ el('sounding-observed-close').onclick=()=>observedSheet.close();
+ for(const sheet of [observedSheet,airportSheet]){
+  let outside=false;
+  const isOutside=e=>{const r=sheet.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom;};
+  sheet.addEventListener('pointerdown',e=>{outside=e.target===sheet&&isOutside(e);});
+  sheet.addEventListener('click',e=>{if(outside&&e.target===sheet&&isOutside(e))sheet.close();outside=false;});
+ }
+ function moveAirport(){
+  if(phone.matches)el('sounding-airport-sheet').append(airportPanel);
+  else{if(airportSheet.open)airportSheet.close();originalAirportParent.insertBefore(airportPanel,airportNext);}
+ }
+ phone.addEventListener('change',moveAirport);moveAirport();
+ function openAirport(){if(phone.matches&&!airportSheet.open){airportSheet.showModal();el('sounding-airport-close').focus();}}
+ el('sounding-open-airports').onclick=openAirport;
+ el('sounding-airport-close').onclick=()=>airportSheet.close();
+ const availability=el('raob-availability'),raobStatus=el('raob-cycle-status');
+ function clearAvailability(){availability.hidden=true;retryCycle=null;}
+ function showAvailability(time,message){availability.hidden=false;retryCycle=time;raobStatus.textContent=message;}
+ el('raob-retry').onclick=()=>{if(retryCycle!=null)void load([retryCycle],true);};
  function cancel(){serial++;request?.abort();request=null;el('sounding-load-model').hidden=true;el('sounding-load-model').onclick=null;}
  const timesEl=el('sounding-time');
  const defaultTab=()=>matchMedia('(max-width:599px) and (orientation:portrait)').matches?'both':'skew';
@@ -42,24 +81,28 @@ export function createSoundings({panes,read,save,workspaceSelection,mapContext})
  const hop=(hour,init)=>({label:'F'+String(hour).padStart(2,'0')+' · '+when(init+hour*3600000),value:hour});
  function hideTimes(){el('sounding-leads').hidden=true;timesEl.hidden=true;}
  function display(p){
-  profile=p;el('sounding-meta').textContent=p.init==null?'OBSERVED · '+when(p.valid):'INIT '+when(p.init)+'   /   VALID '+when(p.valid);profile.analysis=indices(p.levels,p.base);const utc=t=>new Date(t).toISOString().replace('T',' ').slice(0,16)+'Z';el('sounding-status').textContent=p.source+' · '+(p.init==null?utc(p.valid)+' · age '+Math.max(0,Math.round((Date.now()-p.valid)/60000))+' min':'Init '+utc(p.init)+' · Valid '+utc(p.valid)+' · '+(p.provider==='open-meteo'?'grid ':p.provider==='bufkit'?'station profile ':'native ')+p.coords.map(x=>x.toFixed(3)).join(', '))+' · '+p.levels.length+' levels · '+(p.networkBytes==null?Math.round(p.bytes/1024)+' KiB':(p.networkBytes/1048576).toFixed(1)+' MiB downloaded');
+  profile=p;el('sounding-meta').textContent=p.init==null?'OBSERVED · '+observedTime(p.valid):'INIT '+when(p.init)+'   /   VALID '+when(p.valid);profile.analysis=indices(p.levels,p.base);const utc=t=>new Date(t).toISOString().replace('T',' ').slice(0,16)+'Z';el('sounding-status').textContent=p.source+' · '+(p.init==null?utc(p.valid)+' · age '+Math.max(0,Math.round((Date.now()-p.valid)/60000))+' min':'Init '+utc(p.init)+' · Valid '+utc(p.valid)+' · '+(p.provider==='open-meteo'?'grid ':p.provider==='bufkit'?'station profile ':'native ')+p.coords.map(x=>x.toFixed(3)).join(', '))+' · '+p.levels.length+' levels · '+(p.networkBytes==null?Math.round(p.bytes/1024)+' KiB':(p.networkBytes/1048576).toFixed(1)+' MiB downloaded');
   render();
  }
  function render(){if(!profile)return;renderSounding(profile,host,table,{tab,selected});host.style.width=zoom*100+'%';for(const k of ['skew','hodo','both'])el('sounding-'+k).setAttribute('aria-pressed',String(k===tab));}
- async function load(times){
+ async function load(times,keepOnMiss=false){
   cancel();const n=serial,c=new AbortController();request=c;const timer=setTimeout(()=>c.abort(),25000);
-  profile=null;host.replaceChildren();table.replaceChildren();el('sounding-status').textContent='Checking published launches…';
+  const station=selectedStation,t0=times[0];clearAvailability();
+  if(!keepOnMiss){profile=null;host.replaceChildren();table.replaceChildren();el('sounding-meta').textContent='OBSERVED UPPER AIR';}
+  if(keepOnMiss&&profile)showAvailability(t0,'Checking '+observedTime(t0)+'…');
+  else el('sounding-status').textContent='Checking published launches…';
   try{
    for(const t of times){
     if(n!==serial)return;
-    const key=selectedStation.id+'|'+t;
+    const key=station.id+'|'+t;
     let p=cache.get(key);
-    if(!p){p=await getRaob(selectedStation.id,t,c.signal);if(p){cache.set(key,p);if(cache.size>16)cache.delete(cache.keys().next().value);}}
+    if(!p){p=await getRaob(station.id,t,c.signal);if(p){cache.set(key,p);if(cache.size>16)cache.delete(cache.keys().next().value);}}
     if(n!==serial)return;
-    if(p){el('sounding-time').value=String(t);el('sounding-prev').disabled=timesEl.selectedIndex<=0;el('sounding-next').disabled=timesEl.selectedIndex>=timesEl.options.length-1;display({...p,base:selectedStation.elevation??p.levels.find(r=>Number.isFinite(r.z)&&Number.isFinite(r.t))?.z});return;}
+    if(p){clearAvailability();timesEl.value=String(t);el('sounding-prev').disabled=timesEl.selectedIndex<=0;el('sounding-next').disabled=timesEl.selectedIndex>=timesEl.options.length-1;display({...p,base:station.elevation??p.levels.find(r=>Number.isFinite(r.z)&&Number.isFinite(r.t))?.z});if(t!==t0)showAvailability(t0,'No '+observedTime(t0)+' profile in IEM. Showing the earlier launch above.');return;}
    }
-   el('sounding-status').textContent='No sounding found for requested launch time.';
-  }catch(e){if(n===serial)el('sounding-status').textContent=c.signal.aborted?'Sounding request timed out.':'Sounding unavailable: '+e.message;}
+   if(!profile)el('sounding-status').textContent='';
+   showAvailability(t0,'No '+observedTime(t0)+' profile in IEM.'+(profile?' Keeping the profile shown above.':''));
+  }catch(e){if(n===serial){if(!profile)el('sounding-status').textContent='';showAvailability(t0,'Could not check '+observedTime(t0)+' · '+(c.signal.aborted?'request timed out':e.message)+'.');}}
   finally{clearTimeout(timer);if(n===serial)request=null;}
  }
  function open(station){
@@ -116,7 +159,7 @@ export function createSoundings({panes,read,save,workspaceSelection,mapContext})
   finally{clearTimeout(timer);if(n===serial)request=null;}
  }
  async function openModel(selection){
-  currentSelection=selection;
+  clearAvailability();currentSelection=selection;
   zoom=1;tab=defaultTab();host.replaceChildren();table.replaceChildren();
   hideTimes();el('sounding-meta').textContent='INIT '+when(selection.init)+'   /   VALID '+when(selection.valid);el('sounding-title').textContent=(selection.model==='RRFSH'?'RRFS Hourly':selection.model)+' · '+selection.target[1].toFixed(3)+'°, '+selection.target[0].toFixed(3)+'°';
   el('sounding-source').hidden=false;
@@ -136,26 +179,27 @@ export function createSoundings({panes,read,save,workspaceSelection,mapContext})
   const selection=workspace&&method==='point'&&target?workspaceSelection?.(target,targetSlot):null;
   if(workspace&&method==='airport')airports.updateMatch();
   openButton.disabled=!selection;
-  workStatus.textContent=selection?(selection.model==='RRFSH'?'RRFS Hourly':selection.model)+' · INIT '+when(selection.init)+' · VALID '+when(selection.valid):'Tap the map to place the pin. A published HRRR, RRFS Hourly or supported GFS frame is required.';
+  workStatus.textContent=selection?(selection.model==='RRFSH'?'RRFS Hourly':selection.model)+' · INIT '+when(selection.init)+' · VALID '+when(selection.valid):target?'Needs a loaded HRRR, RRFS Hourly or GFS frame.':'Tap the map to place the pin.';
  }
  function setMethod(name){
-  method=name;
+  method=name;if(workspace)document.body.dataset.soundingMethod=name;
   for(const k of ['point','airport','observed'])el('sounding-method-'+k).setAttribute('aria-pressed',String(k===name));
   el('sounding-point-panel').hidden=name!=='point';
   el('sounding-observed-panel').hidden=name!=='observed';
-  const panel=el('airport-panel');panel.hidden=name!=='airport';panel.open=name==='airport';
+  airportPanel.hidden=name!=='airport';airportPanel.open=name==='airport';
+  el('sounding-airport-launch').hidden=name!=='airport';
   airports.setActive(workspace&&name==='airport');sync();updateReady();
  }
  openButton.onclick=()=>{if(openButton.disabled||!target)return;const selection=workspaceSelection?.(target,targetSlot);if(selection)void openModel(selection);};
  const airports=createAirportPicker(el,(p,run,file)=>{
-  cancel();currentSelection=null;zoom=1;tab='skew';
+  cancel();clearAvailability();if(airportSheet.open)airportSheet.close();currentSelection=null;zoom=1;tab=defaultTab();
   el('sounding-source').hidden=true;
   const showAirport=next=>{el('sounding-title').textContent=next.source+' · F'+String(next.hour).padStart(2,'0');display(next);};
   if(!dialog.open)dialog.showModal();showAirport(p);
   timeControls(run.hours.filter(h=>file.profiles.has(h)).map(h=>hop(h,run.init)),p.hour,h=>showAirport(airportProfile(file,run,h)),'Airport forecast valid time');
  },mapContext);
- for(const k of ['point','airport','observed'])el('sounding-method-'+k).onclick=()=>setMethod(k);
- return {openModel,selectTarget,sync,updateReady,get method(){return method;},setActive(v,w=false){active=v;workspace=w;if(w)setMethod(method);else{airports.setActive(false);sync();updateReady();}},click(pane,point){
+ for(const k of ['point','airport','observed'])el('sounding-method-'+k).onclick=()=>{setMethod(k);if(k==='airport')openAirport();};
+ return {openModel,selectTarget,sync,updateReady,get method(){return method;},setActive(v,w=false){active=v;workspace=w;if(w)setMethod(method);else{delete document.body.dataset.soundingMethod;if(airportSheet.open)airportSheet.close();if(observedSheet.open)observedSheet.close();airports.setActive(false);sync();updateReady();}},click(pane,point){
   if(!(workspace?method==='observed':visible&&active)||!pane.map.getLayer('raob-sites'))return false;
   const f=pane.map.queryRenderedFeatures([[point.x-10,point.y-10],[point.x+10,point.y+10]],{layers:['raob-sites']})[0];if(!f)return false;open(f.properties);return true;
  }};

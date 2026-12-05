@@ -65,7 +65,8 @@
         </div>
         <p class="credential-note" id="airport-status" role="status"></p>
       </details>
-      <div id="sounding-observed-panel" hidden><p class="credential-note"><strong>Observed upper-air launches</strong> · Tap a purple station on the map. A launch time is not a forecast valid time.</p></div>
+      <div id="sounding-airport-launch" hidden><button id="sounding-open-airports" type="button">Choose airport, run and lead</button></div>
+      <div id="sounding-observed-panel" hidden><p class="credential-note">Tap a purple upper-air station or search by station ID.</p><button id="sounding-find-observed" type="button" aria-haspopup="dialog">Find station</button></div>
     </section>
     <section id="obs-panel" hidden aria-label="Live observations">
       <div class="obs-row"><strong>Live surface observations</strong><button id="obs-refresh" type="button" aria-label="Refresh observations">↻</button></div>
@@ -148,11 +149,21 @@
     <div id="forecast-picker-options"></div>
   </dialog>
   <dialog id="hazard-detail" aria-labelledby="hazard-detail-title"><div class="dialog-heading"><strong id="hazard-detail-title">Hazard details</strong><button id="hazard-detail-close" type="button">Close</button></div><div id="hazard-detail-body"></div></dialog>
+  <dialog class="sounding-choice-dialog" id="sounding-airport-dialog" aria-labelledby="sounding-airport-title">
+    <div class="sounding-choice-head"><h2 id="sounding-airport-title">Airport forecast</h2><button type="button" id="sounding-airport-close">Done</button></div>
+    <div id="sounding-airport-sheet"></div>
+  </dialog>
+  <dialog class="sounding-choice-dialog" id="sounding-observed-dialog" aria-labelledby="sounding-observed-title">
+    <div class="sounding-choice-head"><h2 id="sounding-observed-title">Observed stations</h2><button type="button" id="sounding-observed-close">Done</button></div>
+    <input type="search" id="sounding-station-search" placeholder="Station ID or name" aria-label="Search observed stations" autocomplete="off">
+    <p id="sounding-station-search-status" role="status"></p>
+    <div id="sounding-station-results"></div>
+  </dialog>
   <dialog id="sounding-dialog" aria-labelledby="sounding-title">
     <div class="dialog-heading"><strong id="sounding-title">Sounding</strong><button id="sounding-close" type="button">Close</button></div>
     <div class="profile-time-row"><p id="sounding-meta"></p><div id="sounding-leads" hidden><button type="button" id="sounding-prev" aria-label="Previous sounding time">‹</button><select id="sounding-time" aria-label="Sounding launch time"></select><button type="button" id="sounding-next" aria-label="Next sounding time">›</button></div></div>
     <div class="sounding-source" id="sounding-source" role="group" aria-label="Profile source" hidden><button id="sounding-src-fast" type="button" aria-pressed="true">Fast · Open-Meteo</button><button id="sounding-src-native" type="button" aria-pressed="false">Native GRIB</button></div>
-    <p id="sounding-status" role="status"></p><button id="sounding-load-model" type="button" hidden>Load full profile</button>
+    <p id="sounding-status" role="status"></p><div id="raob-availability" hidden><p id="raob-cycle-status" role="status"></p><button id="raob-retry" type="button">Retry cycle</button></div><button id="sounding-load-model" type="button" hidden>Load full profile</button>
     <div class="sounding-tools"><button id="sounding-skew" aria-pressed="true">Skew-T</button><button id="sounding-hodo" aria-label="Hodograph" aria-pressed="false">Hodo</button><button id="sounding-both" aria-pressed="false">Both</button><button id="sounding-zoom-out" aria-label="Zoom out">−</button><button id="sounding-zoom-in" aria-label="Zoom in">+</button></div>
     <div class="sounding-tools"><label><input id="parcel-SB" type="checkbox" checked>SB</label><label><input id="parcel-ML" type="checkbox" checked>ML</label><label><input id="parcel-MU" type="checkbox" checked>MU</label></div>
     <div class="sounding-scroll"><div id="sounding-chart"></div></div>

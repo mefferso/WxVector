@@ -1,0 +1,59 @@
+/* The desktop overlay panel stays in the rail. On a phone only a slim
+   inspect bar takes map space; layer management lives in a separate sheet. */
+#hazard-map-dock,.hazard-groups { display:none; }
+@media (max-width:599px) and (orientation:portrait) {
+  #hazard-map-dock:not([hidden]) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+    min-height:44px; gap:7px; padding:0 5px 0 9px; border:1px solid #365067;
+    border-radius:8px; background:#142637;
+  }
+  #hazard-map-dock output { min-width:0; font-size:11px; line-height:1.2; color:var(--secondary); }
+  #hazard-map-dock strong { display:block; color:var(--text); font-size:12px; }
+  #hazard-map-dock button { min-height:44px; color:var(--accent); border:0; background:none; font-weight:650; font-size:12px; }
+  #nav-hazards[data-inspecting="true"] { color:var(--accent); }
+  #hazard-sheet {
+    position:fixed; inset:auto 0 0; margin:0; width:100%; max-width:none;
+    max-height:min(69dvh, 590px); padding:0;
+    padding-bottom:env(safe-area-inset-bottom); background:var(--dock);
+    border:1px solid #365067; border-radius:15px 15px 0 0;
+    overflow:hidden;
+  }
+  #hazard-sheet::backdrop { background:#02091255; }
+  #hazard-sheet #hazards-panel { display:flex; flex-direction:column; max-height:inherit; overflow:hidden; padding:0; }
+  #hazard-sheet #hazards-panel > .dialog-heading { flex:none; padding:5px 9px; margin:0; border-bottom:1px solid #365067; gap:5px; }
+  #hazard-sheet #hazards-panel > .dialog-heading strong { margin-right:auto; font-size:15px; }
+  #hazard-sheet #hazards-panel > .dialog-heading button { min-height:44px; font-size:12px; padding:0 8px; }
+  #hazard-sheet #hazard-close { color:var(--on-accent,#08131d); background:var(--accent); font-weight:750; border:0; }
+  #hazard-sheet #hazards-panel > p { display:none; }
+  #hazard-sheet #hazard-layers { min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 8px 7px; }
+  #hazard-sheet .hazard-menu-controls { position:sticky; top:0; z-index:1; background:var(--dock); padding-top:5px; }
+  #hazard-sheet .hazard-groups { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; }
+  #hazard-sheet .hazard-groups button { min-height:44px; padding:0 4px; font-size:12px; background:#142637; }
+  #hazard-sheet .hazard-groups button[aria-pressed=true] { background:#224052; font-weight:700; }
+  #hazard-sheet .hazard-tools { padding:5px 0; gap:5px; }
+  #hazard-sheet .hazard-tools input { min-width:0; min-height:44px; font-size:16px; padding:0 6px; }
+  #hazard-sheet .hazard-tools button { min-height:44px; padding:0 7px; white-space:nowrap; }
+  #hazard-sheet .hazard-group { padding:9px 0 3px; }
+  #hazard-sheet .hazard-group > strong { padding:0 5px; color:var(--accent); font-size:12px; letter-spacing:.07em; }
+  #hazard-sheet .hazard-sub { border:1px solid #365067; border-radius:8px; padding:0; margin:4px 0; background:#142637; }
+  #hazard-sheet .hazard-sub-head { min-height:44px; gap:3px; padding:0 4px; }
+  #hazard-sheet .hazard-sub-toggle { min-width:0; min-height:44px; padding:0 4px; line-height:1.12; font-size:13px; }
+  #hazard-sheet .hazard-sub-toggle::after { margin-left:2px; }
+  #hazard-sheet .hazard-sub-count { white-space:nowrap; }
+  #hazard-sheet .hazard-sub-btn { min-width:44px; min-height:44px; margin:1px; padding:0 3px; border:0; color:var(--accent); }
+  #hazard-sheet .hazard-row { padding:0; border-top:1px solid #36506777; }
+  #hazard-sheet .hazard-toggle { min-height:44px; padding:5px 9px; font-size:13px; line-height:1.15; }
+  #hazard-sheet .hazard-toggle input { appearance:none; display:grid; place-items:center; width:20px; height:20px; flex:none; margin:0; border:1px solid #748ca4; border-radius:5px; background:#0b1723; }
+  #hazard-sheet .hazard-toggle input:checked { background:var(--accent); border-color:var(--accent); }
+  #hazard-sheet .hazard-toggle input:checked::before { content:"✓"; font-size:15px; font-weight:800; color:#07101a; }
+  #hazard-sheet .hazard-controls { margin:0 10px 5px 38px; }
+  #hazard-sheet .hazard-controls label { min-height:44px; }
+  #hazard-sheet .hazard-controls input { width:100%; margin:0; }
+  #hazard-detail[open] {
+    position:fixed; inset:auto 0 0; width:100%; max-width:none; margin:0;
+    max-height:78dvh; padding:9px 12px max(12px,env(safe-area-inset-bottom));
+    border-radius:15px 15px 0 0;
+  }
+  #hazard-detail-body { max-height:calc(78dvh - 70px); overscroll-behavior:contain; }
+  #hazard-detail-close { min-height:44px; }
+}
