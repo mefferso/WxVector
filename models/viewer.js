@@ -1,3 +1,4 @@
+import { createForecastWorkspace } from './workspace.js';
 import { FIELDS, MODEL_PRODUCTS, paletteLegend, smoothingEnabled, productCategory } from './products.js';
 import { MODELS, discoverRuns, iemRun, listForecast, modelLabel, feedType } from './source.js';
 import { ForecastCache, forecastKey } from './cache.js';
@@ -24,7 +25,8 @@ export function createModelViewer(hooks) {
   let profile=profileFor(profileName), direction=0, priorSelection=null;
   let enabled = false;
   let compare = hooks.read('model-compare', '');
-  if (!['model', 'radar'].includes(compare)) compare = '';
+  if (!['model', 'runs', 'radar'].includes(compare)) compare = '';
+  const paired=(v=compare)=>v==='model'||v==='runs';
   let playing = false;
   let timer;
   let sliderIndex = 0;
@@ -93,16 +95,18 @@ export function createModelViewer(hooks) {
       return button;
     });
     const all = document.createElement('button'); all.type='button'; all.textContent='All ›';
-    all.onclick = () => { $('model-settings').open = true; $('field-a').focus(); };
+    all.onclick = () => workspace.open('field');
     $('quick-fields').replaceChildren(...buttons, all);
   }
 
   function refreshRunOptions(state) {
     const select = $(`run-${state.slot}`);
-    select.replaceChildren(new Option('Latest run', 'latest'), ...state.runs.map(run => new Option(utc(run), run)));
-    select.value = state.automatic ? 'latest' : state.run;
-    if (select.selectedIndex < 0) select.value = 'latest';
-    select.disabled = !state.runs.length;
+    const earlier=state.slot==='b'&&compare==='runs';
+    const runs=earlier?state.runs.filter(run=>run<panes.a.run):state.runs;
+    select.replaceChildren(...(earlier?[]:[new Option('Latest run','latest')]),...runs.map(run=>new Option(utc(run),run)));
+    select.value=state.automatic&&!earlier?'latest':state.run;
+    if (select.selectedIndex < 0&&!earlier) select.value='latest';
+    select.disabled=!runs.length;
   }
 
   const sourceIdentity=state=>state.model+'|'+(MODEL_PRODUCTS[state.product].iem||feedType(state.model,state.product));
@@ -115,6 +119,8 @@ export function createModelViewer(hooks) {
   }
 
   const timeline = () => loop?.phase === 'ready' ? loop.frames : panes.a.frames;
+
+  const workspace=createForecastWorkspace({el:$,frames:timeline,jump:i=>{pause();$('forecast-time-note').textContent='';void selectFrame(i);}});
 
   function updateCacheTrack(){
     const frames=timeline(), state=panes.a, track=$('model-cache-track');
@@ -130,7 +136,7 @@ export function createModelViewer(hooks) {
   }
   function controls() {
     const frames = timeline();
-    const loading = loop?.phase === 'loading' || !sourceReady(panes.a);
+    const loading = loop?.phase === 'loading' || !sourceReady(panes.a) || panes.a.loading===true;
     const slider = $('model-frame');
     slider.value = sliderIndex;
     slider.max = Math.max(0, frames.length - 1);
@@ -141,7 +147,8 @@ export function createModelViewer(hooks) {
     $('model-lead').textContent = frame && frames.length > 1 ? text + ' of ' + lead(frames.at(-1).hour) : text;
     $('model-start').textContent = frames.length ? lead(frames[0].hour) : '—';
     $('model-end').textContent = frames.length ? lead(frames.at(-1).hour) : '—';
-    $('model-settings-title').textContent = 'Model settings · ' + modelLabel(panes.a.model) + (panes.a.run == null ? '' : ' · ' + utc(panes.a.run));
+    const {model,product,run,automatic}=panes.a;
+    workspace.sync({frame,index:sliderIndex,model:modelLabel(model),product:MODEL_PRODUCTS[product].label,run:run==null?'—':(automatic?'Latest · ':'')+utc(run),loading,compare});
     slider.setAttribute('aria-valuetext', frame ? `${text} valid ${utc(frame.valid)}` : 'No forecasts available');
     $('model-play').disabled = loading || frames.length < 2;
     $('model-back').disabled = loading || sliderIndex <= 0 || !frames.length;
@@ -171,22 +178,22 @@ export function createModelViewer(hooks) {
   };
 
   function legend() {
-    const signature = [compare,...(compare==='model'?[panes.a,panes.b]:[panes.a]).map(state=>[state.current?.model??state.model,state.current?.productKey??state.product].join(':'))].join('|');
+    const signature = [compare,...(paired()?[panes.a,panes.b]:[panes.a]).map(state=>[state.current?.model??state.model,state.current?.productKey??state.product].join(':'))].join('|');
     if(signature===legendSignature)return;
     legendSignature=signature;
     updateSmoothing();
     const body = $('model-legend-body');
     body.replaceChildren();
-    for (const state of compare === 'model' ? [panes.a, panes.b] : [panes.a]) {
+    for (const state of paired() ? [panes.a, panes.b] : [panes.a]) {
       const product = MODEL_PRODUCTS[state.current?.productKey ?? state.product];
       const item = document.createElement('div');
       item.className = 'legend-item';
       const title = document.createElement('div');
       title.className = 'legend-title';
-      title.textContent = (compare === 'model' ? modelLabel(state.current?.model ?? state.model) + ' · ' : '') + (product.unit || product.label);
+      title.textContent = (paired() ? modelLabel(state.current?.model ?? state.model) + ' · ' : '') + (product.unit || product.label);
       item.append(title);
       if (product.stops) {
-        const palette = paletteLegend(product,compare==='model');
+        const palette = paletteLegend(product,paired());
         const bar = document.createElement('div');
         bar.className = 'legend-bar';
         bar.style.background=palette.background;
@@ -262,11 +269,11 @@ export function createModelViewer(hooks) {
     const valid=()=>enabled&&!document.hidden&&!loop&&serial===selectionSerial&&state.product===product&&state.run===run&&state.model===model;
     const chosen=state.frames[index];
     if(!chosen)return;
-    const possible=favoriteCache&&!playing&&compare!=='model'?quickDefaults[model].filter(key=>key!==product&&FIELDS[model].includes(key)&&!MODEL_PRODUCTS[key].iem&&feedType(model,key)===feedType(model,product)&&(!(MODEL_PRODUCTS[key].accumulation||MODEL_PRODUCTS[key].interval)||chosen.hour>0)):[];
+    const possible=favoriteCache&&!playing&&!paired()?quickDefaults[model].filter(key=>key!==product&&FIELDS[model].includes(key)&&!MODEL_PRODUCTS[key].iem&&feedType(model,key)===feedType(model,product)&&(!(MODEL_PRODUCTS[key].accumulation||MODEL_PRODUCTS[key].interval)||chosen.hour>0)):[];
     const favoriteLimit=Math.min(4,frameCapacity(current.result,profile.ram*.20));
     const favorites=possible.slice(0,favoriteLimit);
     const fieldBytes=frameBytes(current.result)-current.result.vertices.byteLength;
-    const reserve=compare==='model'?profile.ram*.35:profile.ram*.10;
+    const reserve=paired()?profile.ram*.35:profile.ram*.10;
     const activeBudget=profile.ram-reserve-favorites.length*fieldBytes;
     const limit=Math.max(1,frameCapacity(current.result,activeBudget));
     const window=autoHours?autoWindow(state.frames,index,autoHours,limit,playing?1:direction):
@@ -311,7 +318,8 @@ export function createModelViewer(hooks) {
     if(priorSelection?.run===panes.a.run&&priorSelection?.model===panes.a.model&&chosen.valid!==priorSelection.valid)direction=Math.sign(chosen.valid-priorSelection.valid);
     else if(priorSelection?.run!==panes.a.run||priorSelection?.model!==panes.a.model)direction=0;
     priorSelection={run:panes.a.run,model:panes.a.model,valid:chosen.valid};
-    const comparison = compare === 'model' && sourceReady(panes.b) ? panes.b.frames.find(frame => frame.valid === chosen.valid) : null;
+    const synced=compare!=='runs'||(panes.b.model===panes.a.model&&panes.b.product===panes.a.product&&panes.b.run<panes.a.run);
+    const comparison = paired() && synced && sourceReady(panes.b) ? panes.b.frames.find(frame => frame.valid === chosen.valid) : null;
     const keep = [forecastKey(chosen, panes.a.product)];
     for (const nearby of [sliderIndex - 2, sliderIndex - 1, sliderIndex + 1, sliderIndex + 2, sliderIndex + 3]) {
       if (frames[nearby]) keep.push(forecastKey(frames[nearby], panes.a.product));
@@ -321,7 +329,7 @@ export function createModelViewer(hooks) {
     controls();
     const actions = [show(panes.a, chosen)];
     if (comparison) actions.push(show(panes.b, comparison));
-    else if (compare === 'model') {
+    else if (paired()) {
       ++panes.b.render;
       panes.b.current = null;
       hooks.paint('b', null, null);
@@ -341,23 +349,26 @@ export function createModelViewer(hooks) {
     const oldValid = panes.a.frames[sliderIndex]?.valid;
     const oldHour = panes.a.frames[sliderIndex]?.hour;
     const prior = state.run;
+    if(!silent)state.loading=true;
     const product = MODEL_PRODUCTS[state.product];
     if (!silent) {
       if (!state.displayed) label(state.slot, `${modelLabel(state.model)} · Checking published runs…`);
       if (state.slot === 'a' && $('forecast-status').dataset.state === 'error') summary('');
+      if (state.slot === 'a') controls();
     }
     try {
       const service = product.iem ? await iemRun(product.iem, controller.signal) : null;
       const runs = service ? [service.time] : await discoverRuns(state.model, controller.signal, Date.now(),state.product);
       if (!runs.length) throw new Error('No recent published runs found');
       if (!enabled || serial !== state.serial) return;
-      const selected = cycle ?? (state.automatic ? runs[0] : runs.includes(prior) ? prior :
-        nearest(runs, prior ?? runs[0]));
+      const choices=state.slot==='b'&&compare==='runs'?runs.filter(r=>r<panes.a.run):runs;
+      if(!choices.length)throw Error('No earlier published run to compare');
+      const selected=cycle!=null&&choices.includes(cycle)?cycle:(state.automatic?choices[0]:choices.includes(prior)?prior:nearest(choices,prior??choices[0]));
       const frames = service ? service.frames : await listForecast(state.model, selected, controller.signal,state.product);
       if (!enabled || serial !== state.serial) return;
       const unchanged = silent && state.run === selected && state.rawFrames.length === frames.length &&
         state.rawFrames.every((frame, i) => frame.url === frames[i].url);
-      Object.assign(state, { run: selected, runs, rawFrames: frames, sourceKey:sourceIdentity(state) });
+      Object.assign(state, { run: selected, runs, rawFrames: frames, sourceKey:sourceIdentity(state),loading:false });
       applyProductFrames(state);
       if (unchanged) {
         refreshRunOptions(state);
@@ -370,11 +381,14 @@ export function createModelViewer(hooks) {
         const target = preserve && oldValid != null ? nearest(state.frames, oldValid, frame => frame.valid) :
           oldHour != null ? nearest(state.frames, oldHour, frame => frame.hour) : state.frames[0];
         sliderIndex = Math.max(0, state.frames.indexOf(target));
+        const note=$('forecast-time-note');
+        note.textContent=preserve&&oldValid!=null&&target&&target.valid!==oldValid?'No exact '+utc(oldValid)+' frame. Selected '+utc(target.valid)+'.':'';
       }
       if (draw) await selectFrame(sliderIndex);
     } catch (error) {
       if (!enabled || serial !== state.serial) return;
       if (!silent) {
+        state.loading=false;
         state.rawFrames = [];
         state.frames = [];
         state.runs = [];
@@ -393,7 +407,7 @@ export function createModelViewer(hooks) {
     playing = false;
     clearTimeout(timer);
     clearTimeout(scrubTimer);
-    $('model-play').textContent = '▶';
+    $('model-play').textContent = '▶︎';
     $('model-play').setAttribute('aria-label', 'Play forecast');
   }
 
@@ -406,7 +420,7 @@ export function createModelViewer(hooks) {
 
   function canLoop(){
     const state=panes.a, current=state.current;
-    return enabled && sourceReady(state) && compare!=='model' && !MODEL_PRODUCTS[state.product].iem &&
+    return enabled && sourceReady(state) && !paired() && !MODEL_PRODUCTS[state.product].iem &&
       current?.result && current.productKey===state.product && current.model===state.model &&
       current.init===state.run && state.frames.length>=2;
   }
@@ -423,7 +437,7 @@ export function createModelViewer(hooks) {
       button.title=loop.notice || 'All loop frames held in memory; tap to exit';
     }else{
       button.textContent='Loop preload';
-      button.title=loopNotice || (compare==='model'?'Select single map or model + radar to preload':MODEL_PRODUCTS[panes.a.product].iem?'Provider raster imagery is not supported by native loop preload':'Preload a forecast loop');
+      button.title=loopNotice || (paired()?'Select single map or model + radar to preload':MODEL_PRODUCTS[panes.a.product].iem?'Provider raster imagery is not supported by native loop preload':'Preload a forecast loop');
     }
   }
 
@@ -537,12 +551,13 @@ export function createModelViewer(hooks) {
       pause(); exitLoop();
       ++state.render;
       state.model = model.value;
+      if(state.slot==='a')$('run-a').disabled=true;
       // Preserve the user's automatic/latest selection across models.
       if (!FIELDS[state.model].includes(state.product)) state.product = FIELDS[state.model][0];
       refreshFieldOptions(state);
       if(state.slot==='a')controls();
       legend();
-      void configure(state);
+      void (async()=>{await configure(state);if(state.slot==='a'&&compare==='runs')await configurePreviousRun();})();
     };
     refreshFieldOptions(state);
     $(`field-${state.slot}`).onchange = event => {
@@ -556,18 +571,18 @@ export function createModelViewer(hooks) {
       legend();
       if (previous.iem || MODEL_PRODUCTS[state.product].iem || !sourceReady(state) || feedType(state.model,previousKey)!==feedType(state.model,state.product)) {
         if(state.slot==='a')controls();
-        void configure(state);
+        void (async()=>{await configure(state);if(state.slot==='a'&&compare==='runs')await configurePreviousRun();})();
       }
       else {
         applyProductFrames(state, panes.a.frames[sliderIndex]?.valid);
-        void selectFrame(sliderIndex);
+        if(state.slot==='a'&&compare==='runs')void configurePreviousRun();else void selectFrame(sliderIndex);
       }
     };
     $(`run-${state.slot}`).onchange = event => {
       pause(); exitLoop();
       ++state.render;
       state.automatic = event.target.value === 'latest';
-      void configure(state, { cycle: state.automatic ? undefined : Number(event.target.value) });
+      void (async()=>{await configure(state,{cycle:state.automatic?undefined:Number(event.target.value)});if(state.slot==='a'&&compare==='runs')await configurePreviousRun();})();
     };
   }
 
@@ -577,7 +592,9 @@ export function createModelViewer(hooks) {
     updateLoopButton();
     hooks.save('model-compare', value);
     $('compare').value = value;
-    $('model-b-controls').hidden = value !== 'model';
+    $('model-b-controls').hidden = !paired(value);
+    $('model-b').disabled=value==='runs';$('field-b').disabled=value==='runs';
+    controls();
     ++panes.b.render;
     panes.b.current = null;
     panes.b.displayed = false;
@@ -585,18 +602,27 @@ export function createModelViewer(hooks) {
     panes.b.controller?.abort();
     hooks.compare(value);
     legend();
-    if (value === 'model') await configure(panes.b);
+    if(value==='runs')await configurePreviousRun();
+    else if(value==='model')await configure(panes.b);
     else label('b', value === 'radar' ? 'Observed NWS radar mosaic · IEM\nComposite time unavailable' : '');
+  }
+
+  async function configurePreviousRun(options={}){
+    const source=panes.a, other=panes.b;
+    if(other.model!==source.model||other.product!==source.product){other.model=source.model;other.product=source.product;other.run=null;}
+    other.automatic=false;if(other.run==null||other.run>=source.run)other.run=source.runs.find(t=>t<source.run)??null;
+    $('model-b').value=other.model;refreshFieldOptions(other);
+    await configure(other,options);
   }
 
   async function refresh(silent = false) {
     if (!enabled || loop || $('forecast-loop-dialog').open) return;
-    const active = compare === 'model' ? [panes.a, panes.b] : [panes.a];
-    await Promise.all(active.map(pane => configure(pane, { silent, draw: false })));
+    if(compare==='runs'){await configure(panes.a,{silent,draw:false});await configurePreviousRun({silent,draw:false});}
+    else {const active=paired()?[panes.a,panes.b]:[panes.a];await Promise.all(active.map(pane=>configure(pane,{silent,draw:false})));}
     if (enabled && !loop && !playing && panes.a.frames.length) {
       const frame = panes.a.frames[sliderIndex];
       if (!silent || panes.a.current?.frame?.valid !== frame?.valid || panes.a.current?.init !== panes.a.run ||
-          compare === 'model' && (panes.b.current?.frame?.valid !== frame?.valid || panes.b.current?.init !== panes.b.run)) await selectFrame(sliderIndex);
+          paired() && (panes.b.current?.frame?.valid !== frame?.valid || panes.b.current?.init !== panes.b.run)) await selectFrame(sliderIndex);
       else void prefetch(sliderIndex,selectionSerial);
     }
   }
@@ -606,7 +632,7 @@ export function createModelViewer(hooks) {
     if(enabled&&!loop&&!playing&&panes.a.current?.result){
       const chosen=panes.a.frames[sliderIndex];
       const keep=chosen?[forecastKey(chosen,panes.a.product)]:[];
-      if(compare==='model'){
+      if(paired()){
         const other=panes.b.frames.find(f=>f.valid===chosen?.valid);
         if(other)keep.push(forecastKey(other,panes.b.product));
       }
@@ -692,15 +718,30 @@ export function createModelViewer(hooks) {
     else if (enabled) void refresh(true);
   });
 
+  function makeProfileSelection(model,init,hour,target){
+    const native=['HRRR','RRFSH'].includes(model), fast=Boolean(OM_MODELS[model]);
+    if((!native&&!fast)||!Number.isFinite(init)||!Number.isInteger(hour))return null;
+    cache ||= new ForecastCache(region,diskEnabled,profile);
+    const request={model,init,hour,target:[...target]};
+    return {...request,valid:init+hour*3600000,
+      atHour:h=>makeProfileSelection(model,init,h,target),
+      ...(native?{load:(signal,progress,planOnly=false)=>cache.sounding({...request,planOnly},signal,progress)}:{}),
+      ...(fast?{loadFast:(signal)=>loadOMProfile(request,signal),fastHourList:async(signal)=>{
+        const {data}=await fetchOMRun(request,signal);
+        return [...new Set((data.hourly?.time||[]).map(t=>(Date.parse(t.endsWith('Z')?t:t+'Z')-init)/3600000).filter(h=>Number.isInteger(h)&&h>=0))].sort((a,b)=>a-b);
+      }}:{})};
+  }
+
   return {
     async open() {
       enabled = true;
       cache ||= new ForecastCache(region,diskEnabled,profile);
       $('model-panel').hidden = false;
       controls();
-      if (compare === 'model') {
+      if (paired()) {
         $('compare').value = compare;
         $('model-b-controls').hidden = false;
+        $('model-b').disabled=compare==='runs';$('field-b').disabled=compare==='runs';
         hooks.compare(compare);
         legend();
         await refresh();
@@ -729,31 +770,22 @@ export function createModelViewer(hooks) {
       hooks.paint('b', null, null);
       hooks.compare('');
     },
-    profileSelection(model,init,hour,target){
-      if(!['HRRR','RRFSH'].includes(model)||!Number.isFinite(init)||!Number.isInteger(hour))return null;
-      cache ||= new ForecastCache(region,diskEnabled,profile);
-      const request={model,init,hour,target:[...target]};
-      return {model,init,hour,valid:init+hour*3600000,target:[...target],load:(signal,progress,planOnly=false)=>cache.sounding({model,init,hour,target:[...target],planOnly},signal,progress),
-        loadFast:(signal)=>loadOMProfile(request,signal),
-        loadFastAt:(h,signal)=>loadOMProfile({...request,hour:h},signal),
-        fastHourList:async(signal)=>{const {data}=await fetchOMRun(request,signal);return (data.hourly?.time||[]).map(t=>Math.round((Date.parse(t.endsWith('Z')?t:t+'Z')-init)/3600000)).filter(h=>Number.isInteger(h)&&h>=0);}};
+    frameContext(slot='a'){
+      const c=panes[slot]?.current;
+      return c?{model:c.model,init:c.init,hour:c.frame.hour,valid:c.frame.valid}:null;
     },
+    profileSelection(model,init,hour,target){return makeProfileSelection(model,init,hour,target);},
     soundingSelection(slot,target){
       const current=panes[slot]?.current;
-      if(!current||!current.result||!['HRRR','RRFSH'].includes(current.model)&&!OM_MODELS[current.model]||!Number.isInteger(current.frame.hour))return null;
-      const request={model:current.model,init:current.init,hour:current.frame.hour,target:[...target]};
-      return {model:current.model,init:current.init,hour:current.frame.hour,valid:current.frame.valid,target:[...target],
-        load:(signal,progress,planOnly=false)=>cache.sounding({...request,planOnly},signal,progress),
-        loadFast:OM_MODELS[current.model]?(signal)=>loadOMProfile(request,signal):null,
-        loadFastAt:OM_MODELS[current.model]?(h,signal)=>loadOMProfile({...request,hour:h},signal):null,
-        fastHourList:OM_MODELS[current.model]?async(signal)=>{const {data}=await fetchOMRun(request,signal);return (data.hourly?.time||[]).map(t=>Math.round((Date.parse(t.endsWith('Z')?t:t+'Z')-current.init)/3600000)).filter(h=>Number.isInteger(h)&&h>=0);}:null};
+      if(!current?.result)return null;
+      return makeProfileSelection(current.model,current.init,current.frame.hour,target);
     },
     sample(slot, target, compact = false) {
-      if (slot === 'b' && compare !== 'model') return 'Mosaic · values unavailable';
+      if (slot === 'b' && !paired()) return 'Mosaic · values unavailable';
       return modelSampleText(panes[slot].current, target, compact);
     },
     tap(slot, target) {
-      if (slot === 'b' && compare !== 'model') return;
+      if (slot === 'b' && !paired()) return;
       const current = panes[slot].current;
       if (!current) return;
       hooks.reading(slot, modelSampleText(current, target));

@@ -49,7 +49,8 @@ function hodo(result){
 }
 export function renderSounding(profile,host,table,{tab='skew',selected=new Set(['SB','ML','MU'])}={}){
  const result=profile.analysis||indices(profile.levels,profile.base);
- host.replaceChildren(tab==='hodo'?hodo(result):skew(profile.levels,result,selected));
+ if(tab==='both'){const grid=document.createElement('div');grid.className='sounding-grid';grid.append(skew(profile.levels,result,selected),hodo(result));host.replaceChildren(grid);}
+ else host.replaceChildren(tab==='hodo'?hodo(result):skew(profile.levels,result,selected));
  const rows=[];
  const num=(v,d=0)=>Number.isFinite(v)?v.toFixed(d):'—';
  for(const key of ['SB','ML','MU']){

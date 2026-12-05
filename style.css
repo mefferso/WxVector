@@ -280,3 +280,74 @@ body.sounding-mode #display-tools:not([open]){display:none}
 .airport-controls { flex-wrap: wrap; }
 .airport-controls select, .airport-controls button { max-width: 100%; min-width: 0; }
 #airport-status { margin: .25rem 0 0; }
+
+/* WxVector forecast workspace: map above a compact phone dock, map beside a desktop rail. */
+:root { --dock: #101c29; --surface: #182a3b; --accent: #70ddff; }
+#panel { background: var(--dock); border-top: 1px solid var(--border); }
+.forecast-rack { display: grid; grid-template-columns: 1fr 1.45fr; gap: 5px; }
+.forecast-rack button { text-align: left; display: grid; grid-template-columns: minmax(28px,max-content) minmax(0,1fr); align-content: center; align-items: baseline; gap: 0 7px; padding: 5px 8px; background: var(--surface); border: 1px solid #344d64; font-size: 12px; }
+.forecast-rack span { text-transform: uppercase; letter-spacing: .08em; font-size: 9px; color: var(--secondary); }
+.forecast-rack strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#forecast-chip-time-value { color: var(--accent); }
+#forecast-chip-time-local { grid-column: 2; color: var(--secondary); font-size: 10px; }
+.forecast-actions,.sounding-methods,.sounding-point-row,.sounding-workspace-head { display:flex; align-items:center; gap:6px; }
+.forecast-actions button,.sounding-methods button { flex:1; min-height:40px; padding:0 6px; font-size:12px; }
+.forecast-actions #model-refresh { flex:0 0 44px; }
+.forecast-actions strong { color: var(--accent); }
+#model-settings-title { color:var(--secondary); }
+#model-panel { gap:5px; }
+.model-playback { grid-template-columns: repeat(3,44px) minmax(0,1fr); }
+.model-playback .model-scrubber { grid-column:4; grid-row:1; }
+#model-cache-track { grid-column:4; grid-row:2; margin:0; }
+#model-back { grid-column:1; grid-row:1; } #model-play { grid-column:2; grid-row:1; } #model-forward { grid-column:3; grid-row:1; }
+#model-panel .model-playback button { min-height:44px; border-radius:9px; }
+#forecast-picker { padding:14px; border:1px solid #36556e; background:var(--dock); }
+#forecast-picker-filter { margin:1px 0 9px; width:100%; }
+#forecast-picker-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+#forecast-picker-options h3,#forecast-picker-options p { grid-column:1/-1; margin:7px 0 2px; font-size:12px; letter-spacing:.04em; color:var(--secondary); }
+.forecast-choice { text-align:left; min-height:48px; padding:8px; display:grid; gap:3px; font-size:13px; }
+.forecast-choice span { color:var(--secondary); font-size:11px; }
+.forecast-choice[aria-pressed="true"] { background:#224052; }
+.sounding-workspace-head { justify-content:space-between; }
+.sounding-workspace-head button { min-height:36px; }
+.sounding-methods button[aria-pressed="true"] { background:#224052; }
+.sounding-point-row > div { flex:1; min-width:0; }
+#sounding-target { color:var(--text); font-variant-numeric:tabular-nums; }
+#sounding-workspace-status { margin-top:3px; line-height:1.25; font-size:11px; }
+#sounding-open-forecast,#airport-open { color:var(--accent); }
+.airport-panel { border:none; padding:0; }
+.airport-controls { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap:5px; }
+.airport-controls label { display:grid; gap:2px; color:var(--secondary); font-size:10px; letter-spacing:.025em; min-width:0; }
+.airport-controls select { width:100%; font-size:12px; text-overflow:ellipsis; }
+.airport-controls button { align-self:end; }
+body.sounding-mode #quick-fields,body.sounding-mode .forecast-actions,body.sounding-mode #model-legend,body.sounding-mode #model-settings:not([open]) { display:none; }
+.profile-time-row { display:grid; gap:5px; }
+#sounding-meta { margin:0; color:var(--accent)!important; font-weight:700; font-variant-numeric:tabular-nums; }
+#sounding-leads { display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:5px; }
+#sounding-time { width:100%; }
+#sounding-status { margin:5px 0;line-height:1.25;overflow-wrap:anywhere; }
+@media (min-width: 900px) {
+ body { grid-template-columns:minmax(0,1fr) clamp(325px,28vw,455px); grid-template-rows:auto auto minmax(0,1fr) auto; grid-template-areas:"header header" "forecast panel" "map panel" "nav nav"; }
+ #panel { max-height:none; align-content:start; border-left:1px solid var(--border); padding:10px; }
+ #bottom-nav { justify-content:center; }
+ #bottom-nav button { flex:0 1 104px; }
+ #sounding-dialog { width:min(760px,calc(100% - 36px)); inset:0; margin:auto; border-radius:15px; max-height:94dvh; }
+}
+@media (max-width: 599px) {
+ #forecast-picker { position:fixed; inset:auto 0 0; margin:0; width:100%; border-radius:16px 16px 0 0; max-height:76dvh; }
+ body.model-mode #model-settings:not([open]) { border:0; }
+ #panel { max-height:44dvh; }
+}
+
+#forecast-time-note { margin:0; font-size:11px; color:#ffd599; }
+#forecast-time-note:empty { display:none; }
+.airport-actions { display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px;align-self:end; }
+.airport-actions button { font-size:11px;padding:0 5px; }
+.sounding-grid { display:grid;grid-template-columns:1fr;gap:8px;align-items:start; }
+@media (min-width: 680px) { .sounding-grid { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); } }
+.compare-controls { padding:6px; margin:2px 0; border:1px solid #33516a; border-radius:8px; }
+.compare-controls > strong { font-size:11px; }
+.compare-controls small { color:var(--secondary); font-weight:400; margin-left:3px; }
+.compare-controls label { flex:1 1 0; }
+.compare-controls select { text-overflow:ellipsis; }
+body.sounding-mode .compare-controls { display:none; }

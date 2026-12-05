@@ -114,13 +114,14 @@ function resetMeasure() {
 }
 
 function mapClick(pane, target) {
-  if (centerSampling || obsMode) return;
-  if (soundingMode && !measuring) { soundings.selectTarget(target); placeSoundingMarker(target); return; }
+  if (obsMode) return;
+  if (soundingMode && !measuring) { if(soundings.method==='point'){soundings.selectTarget(target,pane.slot);placeSoundingMarker(target);} return; }
+  if (centerSampling) return;
   if (modelMode && !measuring) {
     models.tap(pane.slot,target);
     const action=el('point-sounding-'+pane.slot),selection=models.soundingSelection(pane.slot,target);
     action.hidden=!selection;
-    action.onclick=()=>{if(selection){placeSoundingMarker(target);soundings.openModel(selection);}};
+    action.onclick=()=>{const latest=models.soundingSelection(pane.slot,target);if(latest){placeSoundingMarker(target);soundings.openModel(latest);}};
     return;
   }
   if (measuring) {
@@ -196,7 +197,7 @@ const models = createModelViewer({
     const pane = paneFor(slot);
     if (pane) displayModel(pane, frame, tile);
     scheduleCenterSample();
-    queueMicrotask(updatePinSamples);
+    queueMicrotask(()=>{updatePinSamples();soundings?.updateReady();});
   },
   compare: mode => {
     updateSplit(Boolean(mode));
@@ -232,7 +233,7 @@ function placeSoundingMarker(target) {
       const coords = soundingMarker.getLngLat().toArray();
       save('sounding-marker', coords);
       soundings?.selectTarget(coords);
-      if (modelMode) { const selection = models.soundingSelection('a', coords); if (selection) soundings.openModel(selection); }
+      if (modelMode&&!soundingMode) { const selection = models.soundingSelection('a', coords); if (selection) soundings.openModel(selection); }
     });
     element.addEventListener('click', event => {
       event.stopPropagation(); suppressClickUntil = Date.now() + 500;
@@ -278,15 +279,18 @@ function bindPin(pane) {
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   let press = null;
   canvas.addEventListener('pointerdown', event => {
-    if(!modelMode || !event.isPrimary || event.button!==0) return;
+    if(!modelMode || measuring || soundingMode&&soundings?.method!=='point' || !event.isPrimary || event.button!==0) return;
     if(press) clearTimeout(press.timer);
     const start = { x: event.clientX, y: event.clientY };
     const timer = setTimeout(() => {
       if (!press) return;
       press = null;
       const rect = canvas.getBoundingClientRect();
-      placePin(pane, pane.map.unproject([start.x - rect.left, start.y - rect.top]).toArray());
+      const target=pane.map.unproject([start.x - rect.left, start.y - rect.top]).toArray();
       suppressClickUntil = Date.now() + 1000;
+      const selection=models.soundingSelection(pane.slot,target);
+      if(selection&&!centerSampling){placeSoundingMarker(target);soundings.openModel(selection);}
+      else if(!soundingMode)placePin(pane,target);
     }, 550);
     press = { ...start, timer };
   });
@@ -342,21 +346,22 @@ el('sample-center').onclick = () => toggleCenterSampling(!centerSampling);
 
 function switchMode(mode) {
   hazards?.close();
-  modelMode=mode==='models'; obsMode=mode==='obs'; soundingMode=mode==='soundings';
+  const wasModel=modelMode;
+  modelMode=mode==='models'||mode==='soundings'; obsMode=mode==='obs'; soundingMode=mode==='soundings';
   for(const key of ['models','obs','soundings']) {
     const nav=el('nav-'+key); if(key===mode)nav.setAttribute('aria-current','page');else nav.removeAttribute('aria-current');
   }
   document.body.classList.toggle('model-mode',modelMode);
   document.body.classList.toggle('obs-mode',obsMode);
   document.body.classList.toggle('sounding-mode',soundingMode);
-  el('sample-center').disabled=!modelMode;
-  if(!modelMode&&centerSampling)toggleCenterSampling(false);
+  el('sample-center').disabled=!modelMode||soundingMode;
+  if((!modelMode||soundingMode)&&centerSampling)toggleCenterSampling(false);
   el('model-settings').open=false; el('display-tools').open=false;
   el('model-opacity-control').hidden=!modelMode;
   el('sounding-panel').hidden=!soundingMode;
   save('mode',mode);
   resetMeasure(); removePin('a');
-  if(modelMode){clearPane(a);void models.open();}
+  if(modelMode){if(!wasModel){clearPane(a);void models.open();}}
   else {models.close();updateSplit(false);clearPane(a);}
   observations?.setStandalone(obsMode);
   soundings?.setActive(obsMode,soundingMode);
@@ -366,7 +371,9 @@ function switchMode(mode) {
 }
 for(const mode of ['models','obs','soundings'])el('nav-'+mode).onclick=()=>{if(el('nav-'+mode).getAttribute('aria-current')!=='page')switchMode(mode);};
 observations=createObservations({panes:()=>[a,b].filter(Boolean),read,save});
-soundings=createSoundings({panes:()=>[a,b].filter(Boolean),read,save,modelSelection:(model,init,hour,target)=>models.profileSelection(model,init,hour,target)});
+soundings=createSoundings({panes:()=>[a,b].filter(Boolean),read,save,mapContext:()=>models.frameContext(),workspaceSelection:(target,slot)=>models.soundingSelection(slot,target)});
+el('forecast-soundings').onclick=()=>switchMode('soundings');
+el('sounding-done').onclick=()=>switchMode('models');
 hazards=createHazards({panes:()=>[a,b].filter(Boolean),read,save});
 setupCredentials();
 el('nav-more').onclick = () => {
